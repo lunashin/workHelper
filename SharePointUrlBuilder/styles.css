@@ -461,3 +461,30 @@ footer {
   font-weight: normal;
   overflow-wrap: anywhere;
 }
+
+/* 入力候補はトップレイヤーへ浮かせ、属性列のoverflowに切り取られないようにする。 */
+.input-suggestions {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #bbcdd0;
+  border-radius: 8px;
+  background: white;
+  color: #18343b;
+  box-shadow: 0 6px 20px #18343b33;
+}
+.input-suggestions:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.input-suggestions button {
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 7px 8px;
+  flex-shrink: 0;
+}

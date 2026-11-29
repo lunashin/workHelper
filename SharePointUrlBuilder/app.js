@@ -12,11 +12,17 @@
 
   // 保存件数の上限。超過した古い履歴はrecord()で切り捨てる。
   const MAX_HISTORY = 200;
+
+  // 属性ごとの直接入力候補は、最近使用した50件まで保持する。
+  const MAX_INPUT_HISTORY = 50;
   const MATCH_LABELS = { Eq: '一致', Contains: '含む', BeginsWith: '始まる' };
 
   // 履歴の削除演出時間（ミリ秒）と、二重削除・途中再描画を防ぐ処理中フラグ。
   const HISTORY_DELETE_DURATION = 500;
   let historyDeleting = false;
+
+  // 開いている入力候補の終了処理。列再描画時にも後始末する。
+  let closeInputSuggestions = null;
 
   /**
    * IDから画面要素を取得する。
@@ -415,6 +421,134 @@
   }
 
   /**
+   * 保存・インポートされた入力候補を検証する。旧データでは空で補完する。
+   * @param {Object|undefined} value - 属性キーと文字列配列の辞書。
+   * @returns {Object} 現在の属性だけを含む候補辞書。
+   */
+  function validateInputHistory(value) {
+    if (value !== undefined && !isObject(value)) fail('入力候補の形式が不正です。');
+    return Object.fromEntries(config.filters.map(f => {
+      const values = value && Object.prototype.hasOwnProperty.call(value, f.key) ? value[f.key] : [];
+      if (!Array.isArray(values) || values.length > MAX_INPUT_HISTORY) {
+        fail('入力候補は属性ごとに50件以内の配列にしてください。');
+      }
+      values.forEach(v => text(v));
+      return [f.key, [...new Set(values.filter(v => v.trim() !== ''))]];
+    }));
+  }
+
+  /**
+   * URLに使用した直接入力を記憶する。定義済み候補・未使用属性・空白のみは除外。
+   * @param {Object} state - コピーまたは開く操作が成功した時点の条件。
+   * @returns {void}
+   */
+  function rememberInputs(state) {
+    for (const f of activeFilters(state)) {
+      const selected = selection(state, f.key);
+      if (selected?.mode !== 'custom' || !selected.value.trim()) continue;
+      const previous = data.inputHistory[f.key] || [];
+      data.inputHistory[f.key] = [selected.value, ...previous.filter(v => v !== selected.value)]
+        .slice(0, MAX_INPUT_HISTORY);
+    }
+  }
+
+  /**
+   * フォーカス時に入力候補を表示する。DOMのtextContentを使い入力値を安全に表示する。
+   * @param {HTMLInputElement} input - 直接入力欄。
+   * @param {string} key - 属性キー。
+   * @returns {HTMLElement} 入力欄の直後に配置する候補領域。
+   */
+  function createInputSuggestions(input, key) {
+    const panel = document.createElement('div');
+    panel.className = 'input-suggestions';
+    panel.id = input.id + '-suggestions';
+    panel.setAttribute('popover', 'manual');
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', '過去の入力候補');
+    input.autocomplete = 'off';
+    input.setAttribute('aria-controls', panel.id);
+
+    // Popoverのトップレイヤーへ表示し、祖先のoverflowによる切り取りを避ける。
+    // DOM上は入力欄の直後に置くため、Tabで候補へ移動できる。
+    let listeners = null;
+    const close = () => {
+      if (panel.matches(':popover-open')) panel.hidePopover();
+      listeners?.abort();
+      listeners = null;
+      if (closeInputSuggestions === close) closeInputSuggestions = null;
+    };
+
+    // 入力欄の上下の空き領域を比較し、ウィンドウ内に収まる位置へ配置する。
+    const position = () => {
+      const rect = input.getBoundingClientRect();
+      const margin = 8;
+      const gap = 4;
+      const width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight;
+      const below = Math.max(0, height - rect.bottom - margin - gap);
+      const above = Math.max(0, rect.top - margin - gap);
+      const upwards = below < 160 && above > below;
+      panel.style.width = Math.min(Math.max(rect.width, 180), width - margin * 2) + 'px';
+      panel.style.maxHeight = Math.min(240, upwards ? above : below) + 'px';
+      panel.style.left = Math.max(margin, Math.min(rect.left, width - panel.offsetWidth - margin)) + 'px';
+      panel.style.top = (upwards ? rect.top - gap - panel.offsetHeight : rect.bottom + gap) + 'px';
+    };
+
+    // フォーカス時は全候補、入力中は部分一致する候補を表示する。
+    const show = (filter = '') => {
+      panel.replaceChildren();
+      for (const value of data.inputHistory[key] || []) {
+        if (filter && !value.includes(filter)) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = value;
+        button.addEventListener('click', () => {
+          input.value = value;
+          input.focus();
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          close();
+        });
+        panel.append(button);
+      }
+      if (!panel.childElementCount) {
+        close();
+        return;
+      }
+      if (closeInputSuggestions !== close) {
+        closeInputSuggestions?.();
+        closeInputSuggestions = close;
+      }
+      if (!panel.matches(':popover-open')) panel.showPopover();
+      position();
+      if (!listeners) {
+        listeners = new AbortController();
+        const options = { signal: listeners.signal };
+        // 列・ページのスクロール時は閉じ、元の入力欄と離れて表示されるのを防ぐ。
+        document.addEventListener('scroll', event => {
+          if (!panel.contains(event.target)) close();
+        }, { ...options, capture: true });
+        window.addEventListener('resize', close, options);
+        document.addEventListener('pointerdown', event => {
+          if (event.target !== input && !panel.contains(event.target)) close();
+        }, options);
+      }
+    };
+    input.addEventListener('focus', () => show());
+    input.addEventListener('input', () => show(input.value));
+    const dismiss = event => {
+      if (event.key === 'Escape') close();
+    };
+    input.addEventListener('keydown', dismiss);
+    panel.addEventListener('keydown', dismiss);
+    const blur = event => {
+      if (event.relatedTarget !== input && !panel.contains(event.relatedTarget)) close();
+    };
+    input.addEventListener('blur', blur);
+    panel.addEventListener('focusout', blur);
+    return panel;
+  }
+
+  /**
    * 保存データ全体と履歴を検証する。入力オブジェクトは直接採用しない。
    *
    * @param {Object} data - JSONから読み込んだ保存データ。
@@ -430,6 +564,7 @@
       app: data.app,
       version: 2,
       current: validateState(data.current),
+      inputHistory: validateInputHistory(data.inputHistory),
       history: data.history.map(h => {
         if (!isObject(h) || !['copy', 'open'].includes(h.action) || typeof h.time !==
           'string' || !Number.isFinite(Date.parse(h.time))) {
@@ -461,6 +596,7 @@
     app: 'sharepoint-url-builder',
     version: 2,
     current: defaults(),
+    inputHistory: validateInputHistory(),
     history: []
   };
 
@@ -633,6 +769,7 @@
    * @returns {void}
    */
   function renderColumns(preserveKey = null) {
+    closeInputSuggestions?.();
     // 復元・インポート・設定変更後も、現在使用できる条件だけを残す。
     normalizeCurrent(data.current);
     const container = $('columns');
@@ -778,7 +915,7 @@
           save();
           updateURL();
         });
-        box.append(label, input);
+        box.append(label, input, createInputSuggestions(input, f.key));
       }
       // 操作した列の手前も、取り外さずに新しい列を差し込める。
       container.insertBefore(box, container.children[index] || null);
@@ -980,6 +1117,7 @@
    * @returns {void}
    */
   function record(action, url, state) {
+    rememberInputs(state);
     // URL文字列の完全一致で判定する。旧データに複数の重複がある場合も除去する。
     // 他のURLの並び順は維持し、対象URLだけを最新の記録として先頭へ移す。
     data.history = data.history.filter(item => item.url !== url);
