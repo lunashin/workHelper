@@ -7,6 +7,7 @@ const createWhiteBoardArrowFactory = (fabric, canvas, line_param, arrow_param, A
     // ========================================
     class ArrowFactory{
       static drawing = false;
+      static mode = null; // arrow | line
       static start = null;  // 線の開始位置 { x:n, y:n }
       static dashed = false;
       static previewLine = null;
@@ -79,9 +80,7 @@ const createWhiteBoardArrowFactory = (fabric, canvas, line_param, arrow_param, A
             stroke: line_param.stroke,
             strokeWidth: line_param.strokeWidth,
             strokeLineCap: line_param.strokeLineCap,
-            // strokeDashArray: (pendingLineDashed ? [8,6] : null)
-            // strokeDashArray: (strokeDraw.dashed ? [8,6] : null)
-            strokeDashArray: (this.dashed ? [8,6] : null)
+            strokeDashArray: (dashed ? [8,6] : null)
           }
         );
         const arrowHead = new fabric.Triangle(
@@ -115,12 +114,16 @@ const createWhiteBoardArrowFactory = (fabric, canvas, line_param, arrow_param, A
       /**
        * プレビュー描画
        */
-      static begin(start, dashed) {
-        this.disposePreview();
+      static begin(start, dashed = false, mode = 'arrow') {
+        this.cancel();
+        if (mode !== 'arrow' && mode !== 'line') {
+          throw new Error('Invalid stroke mode: ' + mode);
+        }
 
         this.drawing = true;
-        this.start = start;
-        this.dashed = dashed;
+        this.mode = mode;
+        this.start = { x: start.x, y: start.y };
+        this.dashed = !!dashed;
 
         this.previewLine = new fabric.Line(
           [start.x,start.y,start.x,start.y],
@@ -131,35 +134,40 @@ const createWhiteBoardArrowFactory = (fabric, canvas, line_param, arrow_param, A
             opacity: .6,
             selectable: false,
             evented: false,
+            excludeFromExport: true,
             strokeDashArray: dashed ? [8,6] : null
           }
         );
         canvas.add(this.previewLine);
 
-        this.previewHead = new fabric.Triangle({
-          left: start.x,
-          top: start.y,
-          width: arrow_param.width,
-          height: arrow_param.height,
-          angle: 0,
-          fill:arrow_param.fill,
-          stroke: arrow_param.stroke,
-          strokeWidth: arrow_param.strokeWidth,
-          originX: arrow_param.originX,
-          originY:arrow_param.originY,
-          selectable: false,
-          evented: false
-        });
-        canvas.add(this.previewHead);
+        // 実線・点線では矢印頭を生成しない。
+        if (mode === 'arrow') {
+          this.previewHead = new fabric.Triangle({
+            left: start.x,
+            top: start.y,
+            width: arrow_param.width,
+            height: arrow_param.height,
+            angle: 0,
+            fill:arrow_param.fill,
+            stroke: arrow_param.stroke,
+            strokeWidth: arrow_param.strokeWidth,
+            originX: arrow_param.originX,
+            originY:arrow_param.originY,
+            selectable: false,
+            evented: false,
+            excludeFromExport: true
+          });
+          canvas.add(this.previewHead);
+        }
       }
 
       /**
        * プレビュー更新
        */
       static update(end) {
-        if (!this.previewLine) return;
+        if (!this.drawing || !this.previewLine || !this.start) return;
 
-        let end_snaped = this.snapArrowEndpointHV(this.start, end);
+        const end_snaped = this.snapArrowEndpointHV(this.start, end);
 
         this.previewLine.set({
             x2: end_snaped.x,
@@ -178,6 +186,42 @@ const createWhiteBoardArrowFactory = (fabric, canvas, line_param, arrow_param, A
       }
 
       /**
+       * 描画を確定し、Canvas未追加の完成オブジェクトを返す。
+       * クリック位置にもプレビューと同じスナップを適用する。
+       * @returns {fabric.Group|fabric.Line|null}
+       */
+      static finish(end) {
+        if (!this.drawing || !this.start) return null;
+        const start = this.start;
+        const snapped = this.snapArrowEndpointHV(start, end);
+        const dashed = this.dashed;
+        const mode = this.mode;
+        let shape;
+        try {
+          if (mode === 'line') {
+            shape = new fabric.Line([start.x, start.y, snapped.x, snapped.y], {
+              stroke: line_param.stroke,
+              strokeWidth: line_param.strokeWidth,
+              strokeLineCap: line_param.strokeLineCap,
+              strokeDashArray: dashed ? [8,6] : null
+            });
+          } else {
+            // スナップ済みの終点を使うため、create()で再スナップしない。
+            shape = this.create(start.x, start.y, snapped.x, snapped.y, dashed, false);
+          }
+        } finally {
+          // ShapeManager.add() より先にプレビューを除去する。
+          this.cancel();
+        }
+        return shape;
+      }
+
+      /** プレビューが一括選択に含まれないように判定する。 */
+      static isPreview(obj) {
+        return obj != null && (obj === this.previewLine || obj === this.previewHead);
+      }
+
+      /**
        * プレビュー破棄, 描画終了
        */
       static cancel() {
@@ -190,6 +234,7 @@ const createWhiteBoardArrowFactory = (fabric, canvas, line_param, arrow_param, A
           this.previewHead = null;
         }
         this.drawing = false;
+        this.mode = null;
         this.start = null;
         this.dashed = false;
       }

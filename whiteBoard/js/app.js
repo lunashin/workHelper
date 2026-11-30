@@ -284,6 +284,7 @@
       [penThinBtn, penMidBtn, penThickBtn].forEach(b=>b.classList.toggle('active', b===targetBtn && penMode));
     }
     function enterPenMode(width, fromBtn){
+      cancelStrokePreview(false);
       penWidth = width;
       penColor = penColorInp.value || penColor;
       penMode = true;
@@ -825,6 +826,7 @@
      * @param {number} i - スロット番号
      */
     function selectSlot(i){
+      cancelStrokePreview(false);
       currentSlot = Math.max(0, Math.min(SLOT_COUNT-1, i));
       refreshSlotButtonsUI();
       applyingHistory = true;
@@ -913,6 +915,7 @@
      * @param {string} json - JSON 文字列
      */
     function applySnapshot(json){
+      cancelStrokePreview(false);
       applyingHistory = true;
       canvas.clear();
       setCanvasBg('#ffffff');
@@ -1315,39 +1318,31 @@
 
     /** 直線/矢印 描画開始（共通） */
     function startStrokeDrawing({ mode, dashed = false } = {}){
-      const start = getDropPoint();
-      ArrowFactory.createPreview(
-        { x: start.x, y: start.y },
-        dashed,
-      );
-
+      ArrowFactory.begin(getDropPoint(), dashed, mode);
       canvas.renderAll();
     }
 
     /** プレビュー更新（共通） */
     function updateStrokePreview(){
       if (!ArrowFactory.drawing) return;
-      ArrowFactory.updatePreview(getDropPoint());
+      ArrowFactory.update(getDropPoint());
       canvas.renderAll();
     }
 
     /** 確定（共通） */
     function finalizeStrokeDrawingIfNeeded(domEvent){
-      if (!ArrowFactory.drawing) return;
-
-      const p  = canvas.getPointer(domEvent);
-      const x2 = p.x;
-      const y2 = p.y;
-
-      const arrowGroup = ArrowFactory.create(ArrowFactory.start.x, ArrowFactory.start.y, x2, y2, ArrowFactory.dashed, true);
-      shapeManager.add(arrowGroup);
-      ArrowFactory.disposePreview();
+      if (!ArrowFactory.drawing) return false;
+      const p = canvas.getPointer(domEvent);
+      const shape = ArrowFactory.finish(p);
+      if (!shape) return false;
+      shapeManager.add(shape);
       return true;
     }
 
     /** プレビューキャンセル（共通） */
     function cancelStrokePreview(render){
-      ArrowFactory.disposePreview();
+      ArrowFactory.cancel();
+      if (render) canvas.renderAll();
     }
 
     /**
@@ -2027,7 +2022,7 @@
       // Select All
       if (isCtrl && (keyLower === 'a' || code === 'KeyA')){
         ev.preventDefault();
-        const objs = canvas.getObjects();
+        const objs = canvas.getObjects().filter(o => !ArrowFactory.isPreview(o));
         if (objs.length){
           const sel = new fabric.ActiveSelection(objs, { canvas });
           canvas.setActiveObject(sel);
@@ -2064,8 +2059,7 @@
 
       // （Esc のズーム/リセットは、ペンモード時は上の分岐で消化）
       // Esc: 矢印描画キャンセル
-      // if (strokeDraw.mode && (keyLower==='escape' || code==='Escape')){ ev.preventDefault(); cancelStrokePreview(true); return; }
-      if (ArrowFactory.drawing && (keyLower==='escape' || code==='Escape')){ ev.preventDefault(); ArrowFactory.disposePreview(); return; }
+      if (ArrowFactory.drawing && (keyLower==='escape' || code==='Escape')){ ev.preventDefault(); cancelStrokePreview(true); return; }
 
       // Esc: 拡大縮小・ポイントリセット
       if (keyLower === 'escape'){ ev.preventDefault(); zoomResetCanvas(); saveViewportMeta(currentSlot, { touchUpdatedAt: false }); return; }
@@ -2136,7 +2130,7 @@
 
     // PNG出力
     pngBtn.addEventListener('click', () => {
-      const dataURL = canvas.toDataURL({ format:'png', multiplier:2, enableRetinaScaling:false });
+      const dataURL = canvas.toDataURL({ format:'png', multiplier:2, enableRetinaScaling:false, filter: o => !ArrowFactory.isPreview(o) });
       const a = document.createElement('a');
       a.href = dataURL;
       const title = getSafeTitleForFilename(currentSlot);
@@ -2176,6 +2170,7 @@
     clearBtn.addEventListener('click', () => {
       const ok = window.confirm(`スロット ${currentSlot + 1} の全オブジェクトを削除します。\nこの操作は元に戻せません。よろしいですか？`);
       if (!ok) return;
+      cancelStrokePreview(false);
       canvas.clear();
       setCanvasBg('#ffffff');
       // クリア後に原点マーカーを復元
@@ -2201,6 +2196,7 @@
         const reader = new FileReader();
         reader.onload = () => {
           try{
+            cancelStrokePreview(false);
             canvas.clear(); setCanvasBg('#ffffff');
             applyingHistory = true;
             importCanvasJSON(String(reader.result), () => {
