@@ -1,0 +1,76 @@
+    :root{
+      --fg:#0f172a;
+      --line:#3a3c44;
+      --slotBg:#f5f7fb;
+      --slotSel:#0ea5e9;
+      --slotTxt:#0b1323;
+      --slotEmptyBg:#f1f5f9;
+      --slotEmptyTxt:#94a3b8;
+      /* データあり（淡いオレンジ） */
+      --slotHasBg:#fff1e6;
+      --slotHasBorder:#f59e0b;
+      --slotHasTxt:#9a3412;
+    }
+    html,body{height:100%;margin:0;color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,"ヒラギノ角ゴ ProN",Meiryo,sans-serif;}
+    header{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:18px;align-items:center;flex-wrap:wrap;}
+    .kbd{padding:.2em .45em;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;font-weight:600;background:#f2f3f5;}
+    #wrap{height:calc(100% - 104px);}
+    #stage{display:block;outline:none;background:#fff;}
+    .upper-canvas{background: transparent !important;}
+
+    /* ツールバー */
+    #toolbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);background:#fafbff;flex-wrap:wrap;}
+    .slot-btn{
+      min-width:38px;padding:6px 10px;border:1px solid #cfd6e3;border-radius:8px;
+      background:var(--slotBg);color:var(--slotTxt);font-weight:600;cursor:pointer;user-select:none;position:relative;
+      transition:background .15s ease,border-color .15s ease,color .15s ease;
+    }
+    .slot-btn.active{
+      border-color:var(--slotSel);box-shadow:0 0 0 2px rgba(14,165,233,.2) inset;color:var(--slotSel);background:#e8f6fd;
+    }
+    .slot-btn.empty{
+      background:var(--slotEmptyBg);color:var(--slotEmptyTxt);border-style:dashed;
+    }
+    .slot-btn.hasdata{
+      background:var(--slotHasBg);border-color:var(--slotHasBorder);color:var(--slotHasTxt);
+    }
+    .toolbar-button{padding:6px 12px;border:1px solid #cfd6e3;border-radius:8px;background:#ffffff;font-weight:600;cursor:pointer;}
+    .toolbar-button:hover{background:#f6f8fc;}
+    .spacer{flex:1 1 auto;}
+    /* ペンツールの見た目 */
+    .pen-btn{min-width:38px}
+    .pen-btn.active{background:#e8f6fd;border-color:#0ea5e9;box-shadow:0 0 0 2px rgba(14,165,233,.2) inset;color:#0ea5e9}
+    #penColor{width:36px;height:32px;padding:0;border-radius:8px;border:1px solid #cfd6e3;cursor:pointer}
+    #penColor::-webkit-color-swatch{border:none;border-radius:6px}
+
+    /* スロットサムネプレビュー */
+    #slotPreview{
+      position:fixed;left:0;top:0;transform: translate(12px, 12px);
+      display:none;z-index:9999;background:#fff;border:1px solid rgba(0,0,0,.12);
+      box-shadow:0 10px 24px rgba(2,6,23,.15);border-radius:10px;padding:6px;pointer-events:none;
+    }
+    #slotPreview .title{
+      font-size:13px;font-weight:700;color:#0b1323;text-align:center;margin:4px 6px 6px;
+    }
+    #slotPreview img{display:block;max-width:420px;max-height:270px;border-radius:6px;}
+    #slotPreview .meta{
+      font-size:12px;color:#475569;margin:6px 6px 2px;text-align:center;
+    }
+
+    /* ------ モーダル ------ */
+    .modal-overlay{
+      position:fixed;inset:0;background:rgba(2,6,23,.3);display:none;z-index:10000;
+    }
+    .modal{
+      position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);
+      background:#fff;border:1px solid #cfd6e3;border-radius:10px;
+      box-shadow:0 12px 28px rgba(2,6,23,.2);padding:14px;min-width:340px;
+    }
+    .modal h3{margin:0 0 10px 0;font-size:16px}
+    .modal .row{display:flex;gap:8px;align-items:center;margin:10px 0}
+    .modal .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:12px}
+    .modal select{padding:6px 8px;border:1px solid #cfd6e3;border-radius:8px}
+    .btn{padding:6px 12px;border:1px solid #cfd6e3;border-radius:8px;background:#fff;font-weight:600;cursor:pointer}
+    .btn:hover{background:#f6f8fc}
+    .btn.primary{border-color:#0ea5e9;color:#0ea5e9;background:#e8f6fd}
+
