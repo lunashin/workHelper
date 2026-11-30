@@ -685,6 +685,9 @@
       static previewLine = null;
       static previewHead = null;
 
+      /**
+       * 矢印作成
+       */
       static create(x1, y1, x2, y2, dashed = false, snap = true){
         if (snap) {
           let end_snaped = ArrowFactory.snapArrowEndpointHV({x: x1, y: y1}, {x: x2, y: y2});
@@ -696,11 +699,16 @@
         return this.createGroup(normalized, angle, dashed);
       }
 
-      // 矢印の角度を計算
+      /**
+       * 矢印の角度を計算
+       */
       static calculateAngle(x1, y1, x2, y2) {
         return Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
       }
 
+      /**
+       * 矩形情報を取得
+       */
       static normalize(x1, y1, x2, y2, angle, dashed) {
         const tmpLine = new fabric.Line([x1, y1, x2, y2], {
           stroke: line_param.stroke,
@@ -734,6 +742,9 @@
         return {minX:minX, minY:minY, p1:p1, p2:p2};
       }
 
+      /**
+       * 矢印作成(線と矢印の組み合わせ)
+       */
       static createGroup(normalized, angle, dashed) {
         const shaftLine = new fabric.Line(
           [normalized.p1.x, normalized.p1.y, normalized.p2.x, normalized.p2.y],
@@ -774,8 +785,10 @@
         return arrowGroup;
       }
 
-      // プレビュー描画
-      static createPreview(start, dashed){
+      /**
+       * プレビュー描画
+       */
+      static begin(start, dashed) {
         this.disposePreview();
 
         this.drawing = true;
@@ -813,8 +826,10 @@
         canvas.add(this.previewHead);
       }
 
-      // プレビュー更新
-      static updatePreview(end){
+      /**
+       * プレビュー更新
+       */
+      static update(end) {
         if (!this.previewLine) return;
 
         let end_snaped = this.snapArrowEndpointHV(this.start, end);
@@ -835,8 +850,10 @@
         this.previewHead?.setCoords();
       }
 
-      // プレビュー破棄, 描画終了
-      static disposePreview() {
+      /**
+       * プレビュー破棄, 描画終了
+       */
+      static cancel() {
         if(this.previewLine){
           canvas.remove(this.previewLine);
           this.previewLine = null;
@@ -952,15 +969,15 @@
         // canvas.loadFromJSON(parsed, () => {
         // 旧データに含まれる blob:null 画像を除去してからロード
         sanitizeFabricJSON(parsed);
-        canvas.loadFromJSON(parsed, () => {
-          attachGroupLabelPointers();
-          const render = canvas.requestRenderAll || canvas.renderAll;
-          render.call(canvas);
+          canvas.loadFromJSON(parsed, () => {
+            attachGroupLabelPointers();
+            const render = canvas.requestRenderAll || canvas.renderAll;
+            render.call(canvas);
           // 読み込み後に原点マーカーを復元＆背面へ
-          ensureOriginMarker(); keepOriginMarkerBack();
+            ensureOriginMarker(); keepOriginMarkerBack();
           canvasEl.focus({preventScroll:true});
-          cb && cb();
-        });
+            cb && cb();
+          });
       }catch(err){ console.error('loadFromJSON failed:', err); }
     }
     /**
@@ -1832,34 +1849,6 @@
     // =========================
     const groupOptions = { hasControls:true, hoverCursor:'move', originX:'left', originY:'top', opacity:1, objectCaching:false };
 
-    // function centerGroupLabel(group){
-    //   if (!group || !group._label) return;
-    //   const br = group.getBoundingRect(true, true);
-    //   const centerCanvas = new fabric.Point(br.left + br.width/2, br.top + br.height/2);
-    //   const m  = group.calcTransformMatrix();
-    //   const im = fabric.util.invertTransform(m);
-    //   const centerLocal = fabric.util.transformPoint(centerCanvas, im);
-    //   group._label.set({ originX:'center', originY:'center', left:centerLocal.x, top:centerLocal.y, textAlign:'center' });
-    //   group.setCoords();
-    // }
-    // function createLabeledGroup(baseObjects){
-    //   const dropPoint = getDropPoint();
-
-    //   const labelText = ShapeFactory.textInnterRect();
-    //   baseObjects.forEach(o => o.set({ objectCaching:false, globalCompositeOperation:'source-over' }));
-    //   const group = new fabric.Group([...baseObjects, labelText], { ...groupOptions, left: dropPoint.x, top: dropPoint.y, globalCompositeOperation:'source-over' });
-    //   group._label = labelText;
-
-    //   canvas.add(group);
-    //   centerGroupLabel(group);
-
-    //   // canvas.setActiveObject(group);
-    //   // if (canvas.bringToFront) canvas.bringToFront(group);
-    //   // const render = canvas.requestRenderAll || canvas.renderAll;
-    //   // render.call(canvas);
-
-    //   return group;
-    // }
     function addCircle(){
       shapeManager.addShape(ShapeFactory.circle(0, 0));
     }
@@ -1875,45 +1864,8 @@
       shapeManager.addText(nextText);
     }
 
-    // ===== 直線/矢印 共通描画ステート =====
-    // mode: 'arrow' | 'line'
-    // const strokeDraw = {
-    //   mode: null,
-    //   start: null,  // 線の開始位置 { x:n, y:n }
-    //   dashed: false,
-    //   preview: null,   // fabric.Line
-    //   head: null       // fabric.Triangle (arrow のみ)
-    // };
-
     /** 直線/矢印 描画開始（共通） */
     function startStrokeDrawing({ mode, dashed = false } = {}){
-      // // 既存プレビューの掃除
-      // if (strokeDraw.preview){ canvas.remove(strokeDraw.preview); strokeDraw.preview = null; }
-      // if (strokeDraw.head){ canvas.remove(strokeDraw.head); strokeDraw.head = null; }
-      // strokeDraw.mode = mode;                 // 'arrow' or 'line'
-      // strokeDraw.dashed = !!dashed;
-      // const start = getDropPoint();
-      // strokeDraw.start = { x: start.x, y: start.y };
-      // // 共通のプレビュー線
-      // strokeDraw.preview = new fabric.Line([start.x, start.y, start.x, start.y], {
-      //   stroke: line_param.stroke,
-      //   strokeWidth: line_param.strokeWidth,
-      //   strokeLineCap: line_param.strokeLineCap,
-      //   opacity: .6, selectable:false, evented:false,
-      //   strokeDashArray: (strokeDraw.dashed ? [8,6] : null)
-      // });
-      // canvas.add(strokeDraw.preview);
-      // // 矢印なら頭も
-      // if (mode === 'arrow'){
-      //   strokeDraw.head = new fabric.Triangle({
-      //     left:start.x, top:start.y, width:arrow_param.width, height:arrow_param.height, angle:0,
-      //     fill:arrow_param.fill, stroke:arrow_param.stroke, strokeWidth:arrow_param.strokeWidth,
-      //     originX:arrow_param.originX, originY:arrow_param.originY, selectable:false, evented:false
-      //   });
-      //   canvas.add(strokeDraw.head);
-      // }
-      // canvas.bringToFront && canvas.bringToFront(strokeDraw.preview);
-
       const start = getDropPoint();
       ArrowFactory.createPreview(
         { x: start.x, y: start.y },
@@ -1923,179 +1875,29 @@
       canvas.renderAll();
     }
 
-    // /**
-    //  * 矢印プレビューの終点スナップ（水平/垂直）
-    //  * - 判定は「画面ピクセル」でのズレ量を基準にし、ズームに依らず一定の体感にする
-    //  * - 始点 start と現在座標 pos から、水平or垂直に近い方へスナップした座標を返す
-    //  * - 両方閾値内の場合は「より近い軸」にスナップ
-    //  * @param {{x:number,y:number}} start  ワールド座標の始点
-    //  * @param {{x:number,y:number}} pos    ワールド座標の現在位置
-    //  * @returns {{x:number,y:number}} スナップ後の終点（ワールド座標）
-    //  */
-    // function snapArrowEndpointHV(start, pos){
-    //   // 画面ピクセル→ワールドの換算はズーム倍率で近似
-    //   const z = canvas.getZoom() || 1;
-    //   const tolWorld = ARROW_SNAP_TOL_PX / z;
-
-    //   const dx = pos.x - start.x;
-    //   const dy = pos.y - start.y;
-    //   const adx = Math.abs(dx);
-    //   const ady = Math.abs(dy);
-
-    //   const snapH = (ady <= tolWorld); // 水平（y を揃える）
-    //   const snapV = (adx <= tolWorld); // 垂直（x を揃える）
-
-    //   if (!snapH && !snapV) return pos;
-
-    //   // 両方内なら、より小さい誤差の軸を優先
-    //   if (snapH && snapV){
-    //     if (ady <= adx){
-    //       return { x: pos.x, y: start.y }; // 水平優先
-    //     }else{
-    //       return { x: start.x, y: pos.y }; // 垂直優先
-    //     }
-    //   }
-    //   if (snapH) return { x: pos.x, y: start.y };
-    //   // snapV
-    //   return { x: start.x, y: pos.y };
-    // }
-
-    // function calcurateArrowDegree(x1, y1, x2, y2) { return Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI; }
-
     /** プレビュー更新（共通） */
     function updateStrokePreview(){
-      // if (!strokeDraw.mode || !strokeDraw.preview || !strokeDraw.start) return;
       if (!ArrowFactory.drawing) return;
-
-      // const raw = getDropPoint();
-      // // 水平/垂直スナップ
-      // const end = snapArrowEndpointHV(strokeDraw.start, raw)
-      // strokeDraw.preview.set({ x2: end.x, y2: end.y });
-      // if (strokeDraw.head){
-      //   strokeDraw.head.set({ left:end.x, top:end.y });
-      //   strokeDraw.head.set({ angle: ArrowFactory.calculateAngle(strokeDraw.preview.x1, strokeDraw.preview.y1, end.x, end.y) + 90 });
-      // }
-      // strokeDraw.preview.setCoords();
-      // strokeDraw.head && strokeDraw.head.setCoords();
-
       ArrowFactory.updatePreview(getDropPoint());
       canvas.renderAll();
     }
 
     /** 確定（共通） */
     function finalizeStrokeDrawingIfNeeded(domEvent){
-      // if (!strokeDraw.mode || !strokeDraw.start) return false;
       if (!ArrowFactory.drawing) return;
 
-      // const hasPreview = !!strokeDraw.preview;
-      // const x1 = hasPreview ? strokeDraw.preview.x1 : strokeDraw.start.x;
-      // const y1 = hasPreview ? strokeDraw.preview.y1 : strokeDraw.start.y;
-      // const p  = canvas.getPointer(domEvent);
-      // const x2 = hasPreview ? strokeDraw.preview.x2 : p.x;
-      // const y2 = hasPreview ? strokeDraw.preview.y2 : p.y;
-      // const x1 = strokeDraw.start.x;
-      // const y1 = strokeDraw.start.y;
       const p  = canvas.getPointer(domEvent);
       const x2 = p.x;
       const y2 = p.y;
 
-      // if (strokeDraw.mode === 'line'){
-      //   const plain = new fabric.Line([x1, y1, x2, y2], {
-      //     stroke: line_param.stroke,
-      //     strokeWidth: line_param.strokeWidth,
-      //     strokeLineCap: line_param.strokeLineCap,
-      //     strokeDashArray: (strokeDraw.dashed ? [8,6] : null)
-      //   });
-      //   canvas.add(plain);
-      //   canvas.setActiveObject(plain);
-      //   // プレビュー片付け
-      //   if (strokeDraw.preview){ canvas.remove(strokeDraw.preview); strokeDraw.preview = null; }
-      //   if (strokeDraw.head){ canvas.remove(strokeDraw.head); strokeDraw.head = null; }
-      //   strokeDraw.mode = null; strokeDraw.start = null; strokeDraw.dashed = false;
-      //   canvas.requestRenderAll ? canvas.requestRenderAll() : canvas.renderAll();
-      //   scheduleAutosave(); pushHistory(); return true;
-      // }
-
-      // --- 矢印 ---
-      // 1) プレビューと同じ絶対座標で一旦「素オブジェクト」を作成し、線＋矢印頭の外接矩形を取得
-      // const angleDeg = ArrowFactory.calculateAngle(x1, y1, x2, y2);
-      // const tmpLine = new fabric.Line([x1, y1, x2, y2], {
-      //   stroke: line_param.stroke,
-      //   strokeWidth: line_param.strokeWidth,
-      //   strokeLineCap: line_param.strokeLineCap,
-      //   strokeDashArray: (strokeDraw.dashed ? [8,6] : null),
-      //   selectable:false, evented:false
-      // });
-      // const tmpHead = new fabric.Triangle({
-      //   left:x2, top:y2,
-      //   width:arrow_param.width, height:arrow_param.height,
-      //   angle:angleDeg + 90,
-      //   fill:arrow_param.fill, stroke:arrow_param.stroke, strokeWidth:arrow_param.strokeWidth,
-      //   originX:arrow_param.originX, originY:arrow_param.originY,
-      //   selectable:false, evented:false
-      // });
-      // const brL = tmpLine.getBoundingRect(true, true);
-      // const brH = tmpHead.getBoundingRect(true, true);
-      // const minX = Math.min(brL.left, brH.left);
-      // const minY = Math.min(brL.top , brH.top );
-      // const p1 = { x: x1 - minX, y: y1 - minY };
-      // const p2 = { x: x2 - minX, y: y2 - minY };
-
-      // 2) 正規化した相対座標で最終オブジェクトを作り直す
-      // const shaftLine = new fabric.Line(
-      //   [p1.x, p1.y, p2.x, p2.y],
-      //   {
-      //     stroke: line_param.stroke,
-      //     strokeWidth: line_param.strokeWidth,
-      //     strokeLineCap: line_param.strokeLineCap,
-      //     // strokeDashArray: (pendingLineDashed ? [8,6] : null)
-      //     strokeDashArray: (strokeDraw.dashed ? [8,6] : null)
-      //   }
-      // );
-      // const arrowHead = new fabric.Triangle(
-      //   {
-      //     left:p2.x, top:p2.y,
-      //     width:arrow_param.width, height:arrow_param.height,
-      //     angle:angleDeg + 90,
-      //     fill:arrow_param.fill, stroke:arrow_param.stroke, strokeWidth:arrow_param.strokeWidth,
-      //     originX:arrow_param.originX, originY:arrow_param.originY
-      //   }
-      // );
-
-      // // 3) 線と矢印頭を含めた「全体の左上(minX,minY)」にグループを配置
-      // const arrowGroup = new fabric.Group([shaftLine, arrowHead], {
-      //   ...groupOptions,
-      //   left: minX,
-      //   top : minY
-      // });
-
       const arrowGroup = ArrowFactory.create(ArrowFactory.start.x, ArrowFactory.start.y, x2, y2, ArrowFactory.dashed, true);
       shapeManager.add(arrowGroup);
-      // canvas.add(arrowGroup);
-      // canvas.setActiveObject(arrowGroup);
-
-      // プレビュー片付け
-      // if (strokeDraw.preview){ canvas.remove(strokeDraw.preview); strokeDraw.preview = null; }
-      // if (strokeDraw.head){ canvas.remove(strokeDraw.head); strokeDraw.head = null; }
-      // strokeDraw.mode = null; strokeDraw.start = null; strokeDraw.dashed = false;
       ArrowFactory.disposePreview();
-      // strokeDraw.mode = null;
-      // strokeDraw.start = null;
-
-      // canvas.requestRenderAll ? canvas.requestRenderAll() : canvas.renderAll();
-      // scheduleAutosave();
-      // pushHistory();
       return true;
     }
 
     /** プレビューキャンセル（共通） */
     function cancelStrokePreview(render){
-      // if (strokeDraw.preview){ canvas.remove(strokeDraw.preview); strokeDraw.preview = null; }
-      // if (strokeDraw.head){ canvas.remove(strokeDraw.head); strokeDraw.head = null; }
-      // strokeDraw.mode = null;
-      // strokeDraw.start = null;
-      // strokeDraw.dashed = false;
-      // if (render) canvas.renderAll();
       ArrowFactory.disposePreview();
     }
 
@@ -2169,27 +1971,27 @@
         });
         try {
           const img = await fabric.Image.fromURL(dataURL); // v6: Promise API
-          // スケール（キャンバスの 60% を上限）
+        // スケール（キャンバスの 60% を上限）
           const maxW = canvas.getWidth() * 0.6;
           const maxH = canvas.getHeight() * 0.6;
           // 画像の自然サイズ（width/height は fromURL 解決後に利用可）
-          const iw = img.width || 1;
-          const ih = img.height || 1;
-          const scale = Math.min(1, maxW / iw, maxH / ih);
-          img.set({
-            originX: 'center',
-            originY: 'center',
-            left: dropPoint.x,
-            top: dropPoint.y,
-            scaleX: scale,
-            scaleY: scale,
+        const iw = img.width || 1;
+        const ih = img.height || 1;
+        const scale = Math.min(1, maxW / iw, maxH / ih);
+        img.set({
+          originX: 'center',
+          originY: 'center',
+          left: dropPoint.x,
+          top: dropPoint.y,
+          scaleX: scale,
+          scaleY: scale,
             objectCaching: false
-          });
-          canvas.add(img);
-          canvas.setActiveObject(img);
-          (canvas.requestRenderAll || canvas.renderAll).call(canvas);
-          scheduleAutosave();
-          pushHistory();
+        });
+        canvas.add(img);
+        canvas.setActiveObject(img);
+        (canvas.requestRenderAll || canvas.renderAll).call(canvas);
+        scheduleAutosave();
+        pushHistory();
         } catch (e) {
           console.warn('fabric.Image.fromURL failed:', e);
           alert('画像の貼り付けに失敗しました（fromURL）。ブラウザの制限やクリップボードの内容をご確認ください。');
