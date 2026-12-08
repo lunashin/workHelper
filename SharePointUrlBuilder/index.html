@@ -58,6 +58,12 @@
           <span class="badge" id="viewLabel">ビュー：AllItems.aspx</span>
         </div>
 
+        <fieldset class="encoding">
+          <legend>URL形式</legend>
+          <label><input name="urlFormat" type="radio" value="query" checked/> 通常（クエリ文字列）</label>
+          <label><input name="urlFormat" type="radio" value="inplviewHash"/> InplviewHash</label>
+        </fieldset>
+        <p class="hint">InplviewHash形式は常にエンコードありで生成します。</p>
         <!-- ラジオボタンのnameとvalueはapp.jsのイベント処理で参照する。 -->
         <fieldset class="encoding">
           <legend>クエリ文字列のURLエンコード</legend>

@@ -104,25 +104,27 @@
   }
 
   /**
-   * リストの表示ページを取得する。未指定・null・空文字は従来の既定値を使う。
+   * 必須のビュー辞書とviewIdを検証し、表示ページを取得する。
    * @param {Object} list - listTypesの設定要素。
    * @returns {Array<Object>} ビューID・表示名・未エンコードのfilenameの一覧。
    */
   function getViews(list) {
     const value = list.viewPage;
-    if (value == null || value === '') {
-      return [{ key: '', name: '', filename: 'AllItems.aspx' }];
+    if (!isObject(value) || !Object.keys(value).length) {
+      fail('各リストのviewPageに1件以上のビューを定義してください。');
     }
-    // 旧設定の単一ページ文字列も読み込む。
-    const views = typeof value === 'string'
-      ? [{ key: '', name: '', filename: value }]
-      : Object.entries(value).map(([key, view]) => {
-          if (!isObject(view) || !key) fail('viewPageはビューIDをキーとする辞書にしてください。');
-          text(view.name);
-          if (!view.name) fail('ビュー名を指定してください。');
-          return { key, name: view.name, filename: view.filename };
-        });
-    if (!views.length || Array.isArray(value)) fail('viewPageに1件以上のビューを定義してください。');
+    const views = Object.entries(value).map(([key, view]) => {
+      if (!isObject(view) || !key) fail('viewPageはビューキーを持つ辞書にしてください。');
+      text(view.name);
+      if (!view.name) fail('ビュー名を指定してください。');
+      // 波括弧付きGUIDも受け付け、URLには波括弧を付けずに出力する。
+      text(view.viewId);
+      const viewId = view.viewId.replace(/^\{([0-9a-f-]+)\}$/i, '$1');
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(viewId)) {
+        fail('ビュー「' + view.name + '」のviewIdにGUIDを指定してください。');
+      }
+      return { key, name: view.name, filename: view.filename, viewId };
+    });
     for (const view of views) {
       text(view.filename);
       path(view.filename);
@@ -347,6 +349,7 @@
       listType: getLists(config.departments[0].id)[0]?.id ?? null,
       viewKey: getLists(config.departments[0].id)[0] ? getViews(getLists(config.departments[0].id)[0])[0].key : '',
       encode: true,
+      urlFormat: 'query',
       matches: {},
       sort: null,
       filters: Object.fromEntries(config.filters.map(f => [f.key, {
@@ -372,11 +375,15 @@
     if (!config.departments.some(o => o.id === value.department) || (value.listType !== null && !config.listTypes.some(o => o.id === value.listType))) {
       fail('部門またはリスト種類が現在のconfig.jsに存在しません。');
     }
+    if (value.urlFormat !== undefined && !['query', 'inplviewHash'].includes(value.urlFormat)) {
+      fail('URL形式が不正です。');
+    }
     const result = {
       department: value.department,
       listType: value.listType,
       viewKey: text(value.viewKey ?? ''),
       encode: value.encode,
+      urlFormat: value.urlFormat ?? 'query',
       filters: {},
       matches: {},
       sort: null
@@ -658,20 +665,31 @@
      * @param {string} value - 列内部名またはフィルタ値。
      * @returns {string} クエリへ挿入する文字列。
      */
-    const enc = value => state.encode ? encodeURIComponent(value) : value;
+    const hashMode = state.urlFormat === 'inplviewHash';
+    // ハッシュ形式では内部クエリの値を必ずエンコードする。
+    const enc = value => (hashMode || state.encode) ? encodeURIComponent(value) : value;
     for (const f of queryAttributes(state)) {
       const v = selection(state, f.key);
       if (v.mode === 'none' || v.value === '') {
         continue;
       }
       n++;
-      pairs.push('FilterField' + n + '=' + enc(f.id), 'FilterValue' + n + '=' + enc(v.value));
+      pairs.push((hashMode ? 'FilterFields' : 'FilterField') + n + '=' + enc(f.id),
+        (hashMode ? 'FilterValues' : 'FilterValue') + n + '=' + enc(v.value));
       const operator = state.matches?.[f.key] ?? 'Eq';
-      if (operator !== 'Eq') pairs.push('FilterOp' + n + '=' + operator);
+      if (operator !== 'Eq') pairs.push((hashMode ? 'FilterOps' : 'FilterOp') + n + '=' + operator);
     }
     const sortAttribute = queryAttributes(state).find(f => f.key === state.sort?.key);
     if (sortAttribute) {
       pairs.push('SortField=' + enc(sortAttribute.id), 'SortDir=' + state.sort.direction);
+    }
+    if (hashMode) {
+      // 値内のハイフンを二重化して区切りと区別し、内部クエリをハッシュ用に符号化。
+      // GUID直後の「=」は未エンコード。条件なしでは余分なハッシュを付けない。
+      const payload = pairs.map(pair => pair.replace(/-/g, '--')).join('-');
+      return target + (pairs.length
+        ? '#InplviewHash' + getView(list, state.viewKey).viewId + '=' + encodeURIComponent(payload)
+        : '');
     }
     return target + (pairs.length ? '?' + pairs.join('&') : '');
   }
@@ -948,7 +966,7 @@
       $('summary').textContent = description(data.current);
 
       // 未エンコード時にクエリ構造へ影響する文字を検知して注意を表示する。
-      const rawRisk = !data.current.encode && queryAttributes(data.current).some(f => {
+      const rawRisk = data.current.urlFormat !== 'inplviewHash' && !data.current.encode && queryAttributes(data.current).some(f => {
         const v = selection(data.current, f.key);
         return v.mode !== 'none' && v.value && /[&#%+=\s]/.test(f.id + v.value);
       });
@@ -961,8 +979,14 @@
       $('open').disabled = true;
       notify('URL生成エラー：' + error.message);
     }
-    document.querySelectorAll('[name=encoding]').forEach(r => r.checked = (r.value === 'yes') ===
-      data.current.encode);
+    const hashMode = data.current.urlFormat === 'inplviewHash';
+    document.querySelectorAll('[name=urlFormat]').forEach(r => {
+      r.checked = r.value === data.current.urlFormat;
+    });
+    document.querySelectorAll('[name=encoding]').forEach(r => {
+      r.checked = (r.value === 'yes') === (hashMode || data.current.encode);
+      r.disabled = hashMode;
+    });
   }
 
   /**
@@ -1000,7 +1024,9 @@
       const url = document.createElement('code');
       url.textContent = h.url;
       const mode = document.createElement('p');
-      mode.textContent = 'エンコード：' + (h.state.encode ? 'あり' : 'なし');
+      mode.textContent = h.state.urlFormat === 'inplviewHash'
+        ? 'InplviewHash形式（エンコードあり）'
+        : '通常形式／エンコード：' + (h.state.encode ? 'あり' : 'なし');
       details.append(title, mode, url);
 
       // 履歴の状態を複製して復元し、現在の設定でURLを再生成する。
@@ -1237,6 +1263,13 @@
 
   // ボタン・フィルタ入力欄・ページ背景でEnterを押すと現在の生成URLを開く。
   document.addEventListener('keydown', handleOpenShortcut);
+
+  // URL形式も選択状態・履歴・エクスポートに含めて保存する。
+  document.querySelectorAll('[name=urlFormat]').forEach(r => r.addEventListener('change', () => {
+    data.current.urlFormat = r.value;
+    save();
+    updateURL();
+  }));
 
   // エンコード設定変更：選択を保存し、URLを即時再生成する。
   document.querySelectorAll('[name=encoding]').forEach(r => r.addEventListener('change', () => {

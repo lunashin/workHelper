@@ -3,7 +3,8 @@
  * listTypes: departmentIdsに利用部門ID、filterKeysに使用するfiltersのkeyを指定。
  * listTypes.id: 一意な保存・選択用識別子。URLには使用しません。既存値は維持してください。
  * listTypes.path: 部門配下のリスト相対パス（必須・未エンコード）。
- * listTypes.viewPage: ビューIDごとにnameとfilenameを指定。省略時はAllItems.aspx。
+ * listTypes.viewPage: 必須。各ビューにname・filename・viewId（実環境のGUID）を指定。
+ * 以下のviewIdはすべてサンプルです。必ず実環境の値へ置き換えてください。
  * filters: フィルタの定義。options.departmentIdで所属部門を指定可能。0件でも可。
  * リストのdepartmentIds/filterKeysは空配列も可。フィルタはfilterKeysの順に表示。
  */
@@ -31,8 +32,8 @@ window.SP_URL_CONFIG = {
       id: "aaa",
       path: "Lists/aaa",
       viewPage: {
-        all: { name: "すべて", filename: "AllItems.aspx" },
-        filter1: { name: "絞り込み1", filename: "View001.aspx" },
+        all: { name: "すべて", filename: "AllItems.aspx", viewId: "11111111-1111-1111-1111-111111111111" },
+        filter1: { name: "絞り込み1", filename: "View001.aspx", viewId: "22222222-2222-2222-2222-222222222222" },
       },
       departmentIds: [ "" ],
       filterKeys: [ "law" ],
@@ -41,6 +42,9 @@ window.SP_URL_CONFIG = {
       name: "法律管理",
       id: "Regulations",
       path: "Lists/Regulations",
+      viewPage: {
+        all: { name: "すべて", filename: "AllItems.aspx", viewId: "33333333-3333-3333-3333-333333333333" }
+      },
       departmentIds: [ "quality", "prod", "prod9" ],
       filterKeys: [ "law", "category" ],
     },
@@ -48,6 +52,9 @@ window.SP_URL_CONFIG = {
       name: "要件管理",
       id: "Requirements",
       path: "Lists/Requirements",
+      viewPage: {
+        all: { name: "すべて", filename: "AllItems.aspx", viewId: "44444444-4444-4444-4444-444444444444" }
+      },
       departmentIds: [ "quality", "design" ],
       filterKeys: [ "law", "category", "classification" ],
     },
