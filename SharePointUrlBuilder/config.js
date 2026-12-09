@@ -31,31 +31,28 @@ window.SP_URL_CONFIG = {
       name: "全体管理",
       id: "aaa",
       path: "Lists/aaa",
-      viewPage: {
-        all: { name: "すべて", filename: "AllItems.aspx", viewId: "11111111-1111-1111-1111-111111111111" },
-        filter1: { name: "絞り込み1", filename: "View001.aspx", viewId: "22222222-2222-2222-2222-222222222222" },
-      },
-      departmentIds: [ "" ],
+      viewPage: [
+        { name: "すべて", filename: "AllItems.aspx", departmentIds: [ "" ], viewId: "11111111-1111-1111-1111-111111111111" },
+        { name: "絞り込み1", filename: "View001.aspx", departmentIds: [ "quality" ], viewId: "22222222-2222-2222-2222-222222222222" },
+      ],
       filterKeys: [ "law" ],
     },
     {
       name: "法律管理",
       id: "Regulations",
       path: "Lists/Regulations",
-      viewPage: {
-        all: { name: "すべて", filename: "AllItems.aspx", viewId: "33333333-3333-3333-3333-333333333333" }
-      },
-      departmentIds: [ "quality", "prod", "prod9" ],
+      viewPage: [
+        { name: "すべて", filename: "AllItems.aspx", departmentIds: [ "quality", "prod", "prod9" ], viewId: "33333333-3333-3333-3333-333333333333" }
+      ],
       filterKeys: [ "law", "category" ],
     },
     {
       name: "要件管理",
       id: "Requirements",
       path: "Lists/Requirements",
-      viewPage: {
-        all: { name: "すべて", filename: "AllItems.aspx", viewId: "44444444-4444-4444-4444-444444444444" }
-      },
-      departmentIds: [ "quality", "design" ],
+      viewPage: [
+        { name: "すべて", filename: "AllItems.aspx", departmentIds: [ "design" ], viewId: "44444444-4444-4444-4444-444444444444" }
+      ],
       filterKeys: [ "law", "category", "classification" ],
     },
   ],

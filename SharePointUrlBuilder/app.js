@@ -104,26 +104,38 @@
   }
 
   /**
-   * 必須のビュー辞書とviewIdを検証し、表示ページを取得する。
+   * 必須のビュー配列とviewIdを検証し、表示ページを取得する。
    * @param {Object} list - listTypesの設定要素。
    * @returns {Array<Object>} ビューID・表示名・未エンコードのfilenameの一覧。
    */
   function getViews(list) {
     const value = list.viewPage;
-    if (!isObject(value) || !Object.keys(value).length) {
+    if (!Array.isArray(value) || !value.length) {
       fail('各リストのviewPageに1件以上のビューを定義してください。');
     }
-    const views = Object.entries(value).map(([key, view]) => {
-      if (!isObject(view) || !key) fail('viewPageはビューキーを持つ辞書にしてください。');
+    const ids = new Set();
+    const departments = new Set(config.departments.map(d => d.id));
+    const views = value.map(view => {
+      if (!isObject(view)) fail('viewPageの要素はビュー設定の辞書にしてください。');
       text(view.name);
       if (!view.name) fail('ビュー名を指定してください。');
       // 波括弧付きGUIDも受け付け、URLには波括弧を付けずに出力する。
       text(view.viewId);
-      const viewId = view.viewId.replace(/^\{([0-9a-f-]+)\}$/i, '$1');
+      const viewId = view.viewId.replace(/^\{([0-9a-f-]+)\}$/i, '$1').toLowerCase();
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(viewId)) {
         fail('ビュー「' + view.name + '」のviewIdにGUIDを指定してください。');
       }
-      return { key, name: view.name, filename: view.filename, viewId };
+      if (ids.has(viewId)) fail('同一リスト内のviewIdが重複しています。所属部門はdepartmentIdsにまとめてください。');
+      ids.add(viewId);
+      // 1部門の文字列指定も受け付ける。空文字はTOP、空配列は非表示。
+      const departmentIds = typeof view.departmentIds === 'string'
+        ? [view.departmentIds] : view.departmentIds;
+      if (!Array.isArray(departmentIds) || new Set(departmentIds).size !== departmentIds.length ||
+          departmentIds.some(id => !departments.has(id))) {
+        fail('ビュー「' + view.name + '」のdepartmentIdsを確認してください。');
+      }
+      // 配列の並べ替えで保存済みの選択が変わらないよう、GUIDを保存キーにする。
+      return { key: viewId, name: view.name, filename: view.filename, viewId, departmentIds };
     });
     for (const view of views) {
       text(view.filename);
@@ -134,18 +146,19 @@
   }
 
   /** 保存されたビューIDを解決する。旧データ・削除済みIDは先頭ビューへ移行する。 */
-  function getView(list, key) {
-    const views = getViews(list);
+  function getView(list, key, department) {
+    const views = getViews(list).filter(view => view.departmentIds.includes(department));
+    if (!views.length) fail('この部門で利用できるビューがありません。');
     return views.find(view => view.key === key) ?? views[0];
   }
 
-  function getViewPage(list, key) {
-    return getView(list, key).filename;
+  function getViewPage(list, key, department) {
+    return getView(list, key, department).filename;
   }
 
   /** リストとビューの組ごとに選択ボタンを用意する。 */
   function listOptions(department) {
-    return getLists(department).flatMap(list => getViews(list).map(view => ({
+    return getLists(department).flatMap(list => getViews(list).filter(view => view.departmentIds.includes(department)).map(view => ({
       id: JSON.stringify([list.id, view.key]),
       listId: list.id,
       viewKey: view.key,
@@ -163,11 +176,10 @@
    * @returns {void}
    */
   function validateListRelations() {
-    const departments = new Set(config.departments.map(d => d.id));
     const filters = new Set(config.filters.map(f => f.key));
     for (const list of config.listTypes) {
-      getViewPage(list);
-      for (const [field, valid] of [['departmentIds', departments], ['filterKeys', filters]]) {
+      getViews(list);
+      for (const [field, valid] of [['filterKeys', filters]]) {
         const values = list[field];
         if (!Array.isArray(values) || new Set(values).size !== values.length ||
             values.some(value => !valid.has(value))) {
@@ -179,7 +191,7 @@
 
   /** @param {string} departmentId - 部門ID。 @returns {Array<Object>} 所属リストの候補。 */
   function getLists(departmentId) {
-    return config.listTypes.filter(list => list.departmentIds.includes(departmentId));
+    return config.listTypes.filter(list => getViews(list).some(view => view.departmentIds.includes(departmentId)));
   }
 
   /** @param {Object} state - 選択状態。 @returns {Array<Object>} 現在のリストで有効な一般フィルタ。 */
@@ -215,7 +227,7 @@
       state.listType = lists[0]?.id ?? null;
     }
     const list = lists.find(item => item.id === state.listType);
-    state.viewKey = list ? getView(list, state.viewKey).key : '';
+    state.viewKey = list ? getView(list, state.viewKey, state.department).key : '';
     const active = new Set(activeFilters(state).map(f => f.key));
     for (const f of config.filters) {
       const selected = state.filters[f.key];
@@ -347,7 +359,7 @@
     return {
       department: config.departments[0].id,
       listType: getLists(config.departments[0].id)[0]?.id ?? null,
-      viewKey: getLists(config.departments[0].id)[0] ? getViews(getLists(config.departments[0].id)[0])[0].key : '',
+      viewKey: getLists(config.departments[0].id)[0] ? getView(getLists(config.departments[0].id)[0], '', config.departments[0].id).key : '',
       encode: true,
       urlFormat: 'query',
       matches: {},
@@ -654,7 +666,7 @@
     const departmentPath = state.department === '' ? '' : '/' + path(state.department);
     // listTypeは識別子。URL用の相対パスは選択された設定のpathから取得する。
     const target = base + departmentPath + '/' + path(list.path) +
-      '/' + path(getViewPage(list, state.viewKey));
+      '/' + path(getViewPage(list, state.viewKey, state.department));
 
     // クエリの組と連番カウンタ。未指定の条件には番号を割り当てない。
     const pairs = [];
@@ -688,7 +700,7 @@
       // GUID直後の「=」は未エンコード。条件なしでは余分なハッシュを付けない。
       const payload = pairs.map(pair => pair.replace(/-/g, '--')).join('-');
       return target + (pairs.length
-        ? '#InplviewHash' + getView(list, state.viewKey).viewId + '=' + encodeURIComponent(payload)
+        ? '#InplviewHash' + getView(list, state.viewKey, state.department).viewId + '=' + encodeURIComponent(payload)
         : '');
     }
     return target + (pairs.length ? '?' + pairs.join('&') : '');
@@ -705,7 +717,7 @@
       .find(o => o.id === state.listType)?.name ?? 'リストなし'
     ];
     const list = config.listTypes.find(item => item.id === state.listType);
-    if (list && getView(list, state.viewKey).name) parts[1] += '（' + getView(list, state.viewKey).name + '）';
+    if (list && getLists(state.department).includes(list) && getView(list, state.viewKey, state.department).name) parts[1] += '（' + getView(list, state.viewKey, state.department).name + '）';
     for (const f of queryAttributes(state)) {
       const v = selection(state, f.key);
       if (v.mode !== 'none' && v.value !== '') {
@@ -957,7 +969,7 @@
     const list = getLists(data.current.department).find(item => item.id === data.current.listType);
     const viewLabel = $('viewLabel');
     if (viewLabel) {
-      viewLabel.textContent = list ? 'ビュー：' + getViewPage(list, data.current.viewKey) : 'ビュー：未選択';
+      viewLabel.textContent = list ? 'ビュー：' + getViewPage(list, data.current.viewKey, data.current.department) : 'ビュー：未選択';
     }
     try {
       $('url').value = buildURL(data.current);
