@@ -686,8 +686,8 @@
         continue;
       }
       n++;
-      pairs.push((hashMode ? 'FilterFields' : 'FilterField') + n + '=' + enc(f.id),
-        (hashMode ? 'FilterValues' : 'FilterValue') + n + '=' + enc(v.value));
+      pairs.push('FilterField' + n + '=' + enc(f.id),
+        'FilterValue' + n + '=' + enc(v.value));
       const operator = state.matches?.[f.key] ?? 'Eq';
       if (operator !== 'Eq') pairs.push((hashMode ? 'FilterOps' : 'FilterOp') + n + '=' + operator);
     }
