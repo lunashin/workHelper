@@ -60,21 +60,15 @@
 
         <fieldset class="encoding">
           <legend>URL形式</legend>
-          <label><input name="urlFormat" type="radio" value="query" checked/> 通常（クエリ文字列）</label>
-          <label><input name="urlFormat" type="radio" value="inplviewHash"/> InplviewHash</label>
+          <button type="button" name="urlFormat" value="query" aria-pressed="true">通常（クエリ文字列）</button>
+          <button type="button" name="urlFormat" value="inplviewHash" aria-pressed="false">InplviewHash</button>
         </fieldset>
         <p class="hint">InplviewHash形式は常にエンコードありで生成します。</p>
-        <!-- ラジオボタンのnameとvalueはapp.jsのイベント処理で参照する。 -->
+        <!-- 選択ボタンのnameとvalueはapp.jsで参照し、aria-pressedで選択状態を示す。 -->
         <fieldset class="encoding">
           <legend>クエリ文字列のURLエンコード</legend>
-          <label>
-            <input checked="" name="encoding" type="radio" value="yes"/>
-            あり（推奨）
-          </label>
-          <label>
-            <input name="encoding" type="radio" value="no"/>
-            なし
-          </label>
+          <button type="button" name="encoding" value="yes" aria-pressed="true">あり（推奨）</button>
+          <button type="button" name="encoding" value="no" aria-pressed="false">なし</button>
         </fieldset>
         <label class="sr-only" for="url">生成されたURL</label>
         <textarea id="url" readonly="" rows="3" spellcheck="false"></textarea>
@@ -86,7 +80,7 @@
             <button class="primary" id="open">URLを開く ↗</button>
           </div>
         </div>
-        <p class="hint">EnterキーでもURLを開けます（日本語変換中・ほかのボタン操作中を除く）。開く操作時のみ、別タブからSharePointへアクセスします。</p>
+        <p class="hint">EnterキーでもURLを開けます（日本語変換中を除く。ボタンにフォーカスがある場合も対象）。開く操作時のみ、別タブからSharePointへアクセスします。</p>
       </section>
 
       <!-- 03 履歴：history配下はrenderHistory()で再描画。復元ボタンもJS側で生成する。 -->

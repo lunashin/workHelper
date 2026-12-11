@@ -1003,10 +1003,10 @@
     }
     const hashMode = data.current.urlFormat === 'inplviewHash';
     document.querySelectorAll('[name=urlFormat]').forEach(r => {
-      r.checked = r.value === data.current.urlFormat;
+      r.setAttribute('aria-pressed', String(r.value === data.current.urlFormat));
     });
     document.querySelectorAll('[name=encoding]').forEach(r => {
-      r.checked = (r.value === 'yes') === (hashMode || data.current.encode);
+      r.setAttribute('aria-pressed', String((r.value === 'yes') === (hashMode || data.current.encode)));
       r.disabled = hashMode;
     });
   }
@@ -1287,14 +1287,14 @@
   document.addEventListener('keydown', handleOpenShortcut);
 
   // URL形式も選択状態・履歴・エクスポートに含めて保存する。
-  document.querySelectorAll('[name=urlFormat]').forEach(r => r.addEventListener('change', () => {
+  document.querySelectorAll('[name=urlFormat]').forEach(r => r.addEventListener('click', () => {
     data.current.urlFormat = r.value;
     save();
     updateURL();
   }));
 
   // エンコード設定変更：選択を保存し、URLを即時再生成する。
-  document.querySelectorAll('[name=encoding]').forEach(r => r.addEventListener('change', () => {
+  document.querySelectorAll('[name=encoding]').forEach(r => r.addEventListener('click', () => {
     data.current.encode = r.value === 'yes';
     save();
     updateURL();

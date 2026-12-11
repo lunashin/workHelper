@@ -237,10 +237,11 @@ small {
   font: inherit;
 }
 
-/* エンコード方式のラジオボタンとグループ見出し。 */
+/* URL形式・エンコード方式：広いクリック領域を持つ選択ボタン。 */
 .encoding {
   display: flex;
-  gap: 18px;
+  gap: 10px;
+  flex-wrap: wrap;
   border: 0;
   padding: 10px 0;
   margin: 10px 0;
@@ -252,8 +253,27 @@ small {
   padding-top: 12px;
 }
 
-.encoding input {
-  accent-color: #197867;
+.encoding button {
+  min-height: 44px;
+  min-width: 120px;
+  padding: 11px 18px;
+}
+
+.encoding button[aria-pressed="true"] {
+  background: #197867;
+  border-color: #197867;
+  color: white;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px #125f52;
+}
+
+.encoding button[aria-pressed="true"]:hover:not(:disabled) {
+  background: #125f52;
+}
+
+.encoding button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
 }
 
 /* 生成URL：長い文字列の表示と縦方向のリサイズに対応する。 */
