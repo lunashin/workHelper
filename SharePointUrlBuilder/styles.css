@@ -488,3 +488,9 @@ footer {
   padding: 7px 8px;
   flex-shrink: 0;
 }
+
+/* 利用できないトグルは操作と表示だけを止め、2列配置の占有スペースを維持する。 */
+.attribute-toggles button.unavailable-toggle {
+  visibility: hidden;
+  pointer-events: none;
+}

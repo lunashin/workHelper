@@ -689,10 +689,10 @@
       pairs.push('FilterField' + n + '=' + enc(f.id),
         'FilterValue' + n + '=' + enc(v.value));
       const operator = state.matches?.[f.key] ?? 'Eq';
-      if (operator !== 'Eq') pairs.push((hashMode ? 'FilterOps' : 'FilterOp') + n + '=' + operator);
+      if (!hashMode && operator !== 'Eq') pairs.push('FilterOp' + n + '=' + operator);
     }
     const sortAttribute = queryAttributes(state).find(f => f.key === state.sort?.key);
-    if (sortAttribute) {
+    if (hashMode && sortAttribute) {
       pairs.push('SortField=' + enc(sortAttribute.id), 'SortDir=' + state.sort.direction);
     }
     if (hashMode) {
@@ -723,11 +723,11 @@
       if (v.mode !== 'none' && v.value !== '') {
         parts.push(f.name + '：' + (v.mode === 'preset' ? f
           .options.find(o => o.id === v.value).name : v.value) +
-          '（' + MATCH_LABELS[state.matches?.[f.key] ?? 'Eq'] + '）');
+          (state.urlFormat === 'inplviewHash' ? '' : '（' + MATCH_LABELS[state.matches?.[f.key] ?? 'Eq'] + '）'));
       }
     }
     const sorted = queryAttributes(state).find(f => f.key === state.sort?.key);
-    if (sorted) parts.push('ソート：' + sorted.name + '・' + (state.sort.direction === 'Desc' ? '降順' : '昇順'));
+    if (state.urlFormat === 'inplviewHash' && sorted) parts.push('ソート：' + sorted.name + '・' + (state.sort.direction === 'Desc' ? '降順' : '昇順'));
     return parts.join(' / ');
   }
 
@@ -752,13 +752,19 @@
 
   /** トグルの表示のみを更新し、各列のスクロールとフォーカスを維持する。 */
   function updateAttributeToggles() {
+    const hashMode = data.current.urlFormat === 'inplviewHash';
     document.querySelectorAll('[data-sort-key]').forEach(b => {
+      // visibilityで空間を残し、disabledでキーボード・プログラムからの操作も抑止する。
+      b.classList.toggle('unavailable-toggle', !hashMode);
+      b.disabled = !hashMode;
       const key = b.dataset.sortKey;
       const direction = data.current.sort?.key === key ? data.current.sort.direction : null;
       b.textContent = 'ソート：' + (direction === 'Desc' ? '降順 ↓' : direction === 'Asc' ? '昇順 ↑' : '指定なし');
       b.setAttribute('aria-pressed', String(direction !== null));
     });
     document.querySelectorAll('[data-match-key]').forEach(b => {
+      b.classList.toggle('unavailable-toggle', hashMode);
+      b.disabled = hashMode;
       const operator = data.current.matches[b.dataset.matchKey] ?? 'Eq';
       b.textContent = '一致方法：' + MATCH_LABELS[operator];
       b.setAttribute('aria-pressed', String(operator !== 'Eq'));
@@ -770,6 +776,7 @@
     const controls = document.createElement('div');
     controls.className = 'attribute-toggles';
     const sortButton = button('', () => {
+      if (data.current.urlFormat !== 'inplviewHash') return;
       const previous = data.current.sort;
       const direction = previous?.key === f.key ? previous.direction : null;
       const next = { none: 'Desc', Desc: 'Asc', Asc: null }[direction ?? 'none'];
@@ -781,6 +788,7 @@
     sortButton.dataset.sortKey = f.key;
     sortButton.title = f.name + 'のソート：降順 → 昇順 → 指定なし';
     const matchButton = button('', () => {
+      if (data.current.urlFormat === 'inplviewHash') return;
       const previous = data.current.matches[f.key] ?? 'Eq';
       data.current.matches[f.key] = { Eq: 'Contains', Contains: 'BeginsWith', BeginsWith: 'Eq' }[previous];
       updateAttributeToggles();
@@ -965,6 +973,8 @@
    * @returns {void}
    */
   function updateURL() {
+    // 形式切替・保存条件の復元でも列を作り直さず、利用可能な操作を反映する。
+    updateAttributeToggles();
     // 固定ビュー名の表示を避け、選択リストの実際のページ名を表示する。
     const list = getLists(data.current.department).find(item => item.id === data.current.listType);
     const viewLabel = $('viewLabel');
