@@ -13,7 +13,7 @@
   // 保存件数の上限。超過した古い履歴はrecord()で切り捨てる。
   const MAX_HISTORY = 200;
 
-  // 属性ごとの直接入力候補は、最近使用した50件まで保持する。
+  // history_idごとの直接入力候補は、最近使用した50件まで保持する。
   const MAX_INPUT_HISTORY = 50;
   const MATCH_LABELS = { Eq: '一致', Contains: '含む', BeginsWith: '始まる' };
 
@@ -302,6 +302,7 @@
           ['department', 'listType', 'constructor', 'prototype'].includes(f.key)) {
         fail('フィルタキー・内部名を一意にしてください。');
       }
+      inputHistoryId(f);
       keys.add(f.key);
       columns.add(f.id);
       text(f.name);
@@ -441,19 +442,41 @@
 
   /**
    * 保存・インポートされた入力候補を検証する。旧データでは空で補完する。
-   * @param {Object|undefined} value - 属性キーと文字列配列の辞書。
-   * @returns {Object} 現在の属性だけを含む候補辞書。
+   * @param {Object|undefined} value - 保存IDと文字列配列の辞書。
+   * @param {boolean} [legacy=false] - 旧形式の属性key単位から移行するか。
+   * @returns {Object} 現在使用するhistory_idだけを含む候補辞書。
    */
-  function validateInputHistory(value) {
+  function validateInputHistory(value, legacy = false) {
     if (value !== undefined && !isObject(value)) fail('入力候補の形式が不正です。');
-    return Object.fromEntries(config.filters.map(f => {
-      const values = value && Object.prototype.hasOwnProperty.call(value, f.key) ? value[f.key] : [];
+    const result = Object.fromEntries(config.filters.map(f => [inputHistoryId(f), []]));
+    for (const f of config.filters) {
+      const id = inputHistoryId(f);
+      // v1/v2は属性key単位。v3はhistory_id単位なので、他の属性keyと混同しない。
+      const sourceKey = legacy ? f.key : id;
+      const values = value && Object.prototype.hasOwnProperty.call(value, sourceKey) ? value[sourceKey] : [];
       if (!Array.isArray(values) || values.length > MAX_INPUT_HISTORY) {
-        fail('入力候補は属性ごとに50件以内の配列にしてください。');
+        fail('入力候補は保存単位ごとに50件以内の配列にしてください。');
       }
       values.forEach(v => text(v));
-      return [f.key, [...new Set(values.filter(v => v.trim() !== ''))]];
-    }));
+      // 旧履歴の共有化では定義順に統合し、各属性内の新しい順序を保つ。
+      result[id] = [...new Set([...result[id], ...values.filter(v => v.trim() !== '')])]
+        .slice(0, MAX_INPUT_HISTORY);
+    }
+    return result;
+  }
+
+  /**
+   * 入力履歴の共有IDを取得・検証する。省略した設定は従来のkeyを利用する。
+   * @param {Object} filter - フィルタ定義。
+   * @returns {string} 保存と候補表示に共通で使うID。
+   */
+  function inputHistoryId(filter) {
+    const id = filter.history_id === undefined ? filter.key : filter.history_id;
+    text(id);
+    if (!id.trim() || ['__proto__', 'constructor', 'prototype'].includes(id)) {
+      fail('フィルタ「' + filter.name + '」のhistory_idに空でない識別子を指定してください。');
+    }
+    return id;
   }
 
   /**
@@ -465,8 +488,9 @@
     for (const f of activeFilters(state)) {
       const selected = selection(state, f.key);
       if (selected?.mode !== 'custom' || !selected.value.trim()) continue;
-      const previous = data.inputHistory[f.key] || [];
-      data.inputHistory[f.key] = [selected.value, ...previous.filter(v => v !== selected.value)]
+      const id = inputHistoryId(f);
+      const previous = data.inputHistory[id] || [];
+      data.inputHistory[id] = [selected.value, ...previous.filter(v => v !== selected.value)]
         .slice(0, MAX_INPUT_HISTORY);
     }
   }
@@ -474,7 +498,7 @@
   /**
    * フォーカス時に入力候補を表示する。DOMのtextContentを使い入力値を安全に表示する。
    * @param {HTMLInputElement} input - 直接入力欄。
-   * @param {string} key - 属性キー。
+   * @param {string} key - 入力履歴の共有ID。
    * @returns {HTMLElement} 入力欄の直後に配置する候補領域。
    */
   function createInputSuggestions(input, key) {
@@ -575,15 +599,15 @@
    * @throws {Error} バージョン、件数、URL、選択状態などが不正な場合。
    */
   function validateData(data) {
-    if (!isObject(data) || data.app !== 'sharepoint-url-builder' || ![1, 2].includes(data.version) || !Array
+    if (!isObject(data) || data.app !== 'sharepoint-url-builder' || ![1, 2, 3].includes(data.version) || !Array
       .isArray(data.history) || data.history.length > MAX_HISTORY) {
       fail('対応するエクスポートファイルではありません。');
     }
     return {
       app: data.app,
-      version: 2,
+      version: 3,
       current: validateState(data.current),
-      inputHistory: validateInputHistory(data.inputHistory),
+      inputHistory: validateInputHistory(data.inputHistory, data.version < 3),
       history: data.history.map(h => {
         if (!isObject(h) || !['copy', 'open'].includes(h.action) || typeof h.time !==
           'string' || !Number.isFinite(Date.parse(h.time))) {
@@ -613,7 +637,7 @@
   // historyの各項目: { action, url, state, time: ISO日時 }。
   let data = {
     app: 'sharepoint-url-builder',
-    version: 2,
+    version: 3,
     current: defaults(),
     inputHistory: validateInputHistory(),
     history: []
@@ -953,7 +977,7 @@
           save();
           updateURL();
         });
-        box.append(label, input, createInputSuggestions(input, f.key));
+        box.append(label, input, createInputSuggestions(input, inputHistoryId(f)));
       }
       // 操作した列の手前も、取り外さずに新しい列を差し込める。
       container.insertBefore(box, container.children[index] || null);

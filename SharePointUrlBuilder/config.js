@@ -44,7 +44,7 @@ window.SP_URL_CONFIG = {
       viewPage: [
         { name: "すべて", filename: "AllItems.aspx", departmentIds: [ "quality", "prod", "prod9" ], viewId: "33333333-3333-3333-3333-333333333333" }
       ],
-      filterKeys: [ "law", "category" ],
+      filterKeys: [ "law", "category", "classification2" ],
     },
     {
       name: "要件管理",
@@ -59,6 +59,7 @@ window.SP_URL_CONFIG = {
   filters: [
     {
       key: "law",
+      history_id: "law",
       name: "法律番号",
       id: "RegulationNo",
       options: [
@@ -69,6 +70,7 @@ window.SP_URL_CONFIG = {
     },
     {
       key: "category",
+      history_id: "category",
       name: "区分番号",
       id: "RequirementCategoryNo",
       options: [
@@ -78,8 +80,19 @@ window.SP_URL_CONFIG = {
     },
     {
       key: "classification",
+      history_id: "classification",
       name: "分類番号",
       id: "RequirementClassNo",
+      options: [
+        { name: "分類001", id: "001" },
+        { name: "分類002", id: "002" },
+      ]
+    },
+    {
+      key: "classification2",
+      history_id: "classification",
+      name: "分類番号2",
+      id: "RequirementClassNo2",
       options: [
         { name: "分類001", id: "001" },
         { name: "分類002", id: "002" },
