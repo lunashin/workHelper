@@ -42,7 +42,7 @@ window.SP_URL_CONFIG = {
       id: "Regulations",
       path: "Lists/Regulations",
       viewPage: [
-        { name: "すべて", filename: "AllItems.aspx", departmentIds: [ "quality", "prod", "prod9" ], viewId: "33333333-3333-3333-3333-333333333333" }
+        { name: "すべて", filename: "AllItems.aspx?aaa=value1", departmentIds: [ "quality", "prod", "prod9" ], viewId: "33333333-3333-3333-3333-333333333333" }
       ],
       filterKeys: [ "law", "category", "classification2" ],
     },

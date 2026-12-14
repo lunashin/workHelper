@@ -104,6 +104,56 @@
   }
 
   /**
+   * filenameをページ・固定クエリ・フラグメントへ分解する。
+   * エンコード済みの%xxを維持し、日本語・空白などだけをURL向けに変換する。
+   * @param {string} value - オプション付きの相対ページ指定。
+   * @returns {Object} pathname、query、fragment。
+   */
+  function parseViewFilename(value) {
+    text(value, 16000);
+    const hashAt = value.indexOf('#');
+    const beforeHash = hashAt < 0 ? value : value.slice(0, hashAt);
+    const fragment = hashAt < 0 ? '' : value.slice(hashAt);
+    const queryAt = beforeHash.indexOf('?');
+    const pathname = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt);
+    const query = queryAt < 0 ? '' : beforeHash.slice(queryAt + 1);
+
+    // リスト配下の相対指定は維持する。クエリ内のURLや予約文字には制限をかけない。
+    if (!pathname || /^[a-z][a-z0-9+.-]*:/i.test(pathname) ||
+        pathname.startsWith('/') || pathname.includes('\\')) {
+      fail('filenameにはリスト配下の相対ページ名を指定してください。');
+    }
+    const encodedPath = pathname.split('/').map(segment => {
+      let decoded = segment;
+      try { decoded = decodeURIComponent(segment); } catch (_) { /* 裸の%は後で符号化する。 */ }
+      if (!segment || decoded === '.' || decoded === '..' || /[/\\]/.test(decoded)) {
+        fail('filenameのパスに空の階層や親階層参照は指定できません。');
+      }
+      return encodeURIComponent(segment).replace(/%25([0-9a-f]{2})/gi, '%$1');
+    }).join('/');
+    const encodeOptions = part => encodeURI(part).replace(/%25([0-9a-f]{2})/gi, '%$1');
+    return { pathname: encodedPath, query: encodeOptions(query), fragment: encodeOptions(fragment) };
+  }
+
+  /**
+   * 固定クエリへ画面の条件を追加する。同名パラメータは画面側を優先する。
+   * @param {string} query - filenameで指定されたエンコード済みクエリ。
+   * @param {Array<string>} pairs - 画面から生成したキー=値。
+   * @returns {string} 結合したクエリ（先頭の?は含めない）。
+   */
+  function mergeViewQuery(query, pairs) {
+    if (!pairs.length) return query;
+    const names = new Set(pairs.map(pair => pair.split('=')[0].toLowerCase()));
+    const fixed = query.split('&').filter(part => {
+      if (!part) return false;
+      let key = part.split('=')[0];
+      try { key = decodeURIComponent(key.replace(/\+/g, ' ')); } catch (_) { /* 元のキーで比較する。 */ }
+      return !names.has(key.toLowerCase());
+    });
+    return [...fixed, ...pairs].join('&');
+  }
+
+  /**
    * 必須のビュー配列とviewIdを検証し、表示ページを取得する。
    * @param {Object} list - listTypesの設定要素。
    * @returns {Array<Object>} ビューID・表示名・未エンコードのfilenameの一覧。
@@ -138,9 +188,7 @@
       return { key: viewId, name: view.name, filename: view.filename, viewId, departmentIds };
     });
     for (const view of views) {
-      text(view.filename);
-      path(view.filename);
-      if (!/\.aspx$/i.test(view.filename)) fail('filenameには.aspxで終わるページ名を指定してください。');
+      parseViewFilename(view.filename);
     }
     return views;
   }
@@ -689,8 +737,8 @@
     // 空の部門IDでは階層自体を省略し、余分なスラッシュを挿入しない。
     const departmentPath = state.department === '' ? '' : '/' + path(state.department);
     // listTypeは識別子。URL用の相対パスは選択された設定のpathから取得する。
-    const target = base + departmentPath + '/' + path(list.path) +
-      '/' + path(getViewPage(list, state.viewKey, state.department));
+    const page = parseViewFilename(getViewPage(list, state.viewKey, state.department));
+    const target = base + departmentPath + '/' + path(list.path) + '/' + page.pathname;
 
     // クエリの組と連番カウンタ。未指定の条件には番号を割り当てない。
     const pairs = [];
@@ -723,11 +771,12 @@
       // 値内のハイフンを二重化して区切りと区別し、内部クエリをハッシュ用に符号化。
       // GUID直後の「=」は未エンコード。条件なしでは余分なハッシュを付けない。
       const payload = pairs.map(pair => pair.replace(/-/g, '--')).join('-');
-      return target + (pairs.length
+      return target + (page.query ? '?' + page.query : '') + (pairs.length
         ? '#InplviewHash' + getView(list, state.viewKey, state.department).viewId + '=' + encodeURIComponent(payload)
-        : '');
+        : page.fragment);
     }
-    return target + (pairs.length ? '?' + pairs.join('&') : '');
+    const query = mergeViewQuery(page.query, pairs);
+    return target + (query ? '?' + query : '') + page.fragment;
   }
 
   /**
