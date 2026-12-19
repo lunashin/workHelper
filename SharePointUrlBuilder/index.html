@@ -44,7 +44,7 @@
           </h2>
           <button id="reset">条件をリセット</button>
         </div>
-        <p class="hint">左から右へ選択。フィルタは候補から選ぶか、値を直接入力できます。</p>
+        <p class="hint">部門はクリックで単一選択、Shift＋クリックで起点からクリックした部門までを範囲選択できます。全選択部門に共通するリスト・ビューを表示します。</p>
         <div class="columns" id="columns"></div>
       </section>
 
@@ -63,7 +63,7 @@
           <button type="button" name="urlFormat" value="query" aria-pressed="true">通常（クエリ文字列）</button>
           <button type="button" name="urlFormat" value="inplviewHash" aria-pressed="false">InplviewHash</button>
         </fieldset>
-        <p class="hint">InplviewHash形式は常にエンコードありで生成します。</p>
+        <p class="hint">InplviewHash形式は常にエンコードありで生成します。複数部門では全URLを一括で開く・コピーします。</p>
         <!-- 選択ボタンのnameとvalueはapp.jsで参照し、aria-pressedで選択状態を示す。 -->
         <fieldset class="encoding">
           <legend>クエリ文字列のURLエンコード</legend>

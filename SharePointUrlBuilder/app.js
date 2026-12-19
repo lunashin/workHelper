@@ -215,6 +215,87 @@
     })));
   }
 
+  /**
+   * 選択部門を取得する。旧保存状態では従来の単一departmentを利用する。
+   * @param {Object} state - 選択状態。
+   * @returns {Array<string>} 選択順の部門ID。
+   */
+  function selectedDepartments(state) {
+    return state.departments ?? [state.department];
+  }
+
+  /**
+   * 全選択部門で利用できるリスト・ビューを返す。
+   * 部門別GUIDは異なっても、同一リスト内の名前・filenameが一致すれば同じビューとして扱う。
+   * @param {Object} state - 選択状態。
+   * @returns {Array<Object>} 代表部門の選択肢。
+   */
+  function commonListOptions(state) {
+    const departments = selectedDepartments(state);
+    return listOptions(departments[0]).filter(option => {
+      const list = config.listTypes.find(item => item.id === option.listId);
+      const view = getViews(list).find(item => item.key === option.viewKey);
+      return departments.every(department => getViews(list).some(candidate =>
+        candidate.departmentIds.includes(department) &&
+        candidate.name === view.name && candidate.filename === view.filename));
+    });
+  }
+
+  /**
+   * 起点部門から操作した部門までを、画面の表示順で範囲選択する。
+   * 先頭の選択部門を起点として維持するため、連続したShiftクリックでも起点は変わらない。
+   * @param {Object} state - 更新する選択状態。
+   * @param {string} id - 範囲の終点となる部門ID（TOPの空文字も有効）。
+   * @returns {void}
+   */
+  function selectDepartmentRange(state, id) {
+    const anchor = selectedDepartments(state)[0];
+    const departmentIds = config.departments.map(department => department.id);
+    const start = departmentIds.indexOf(anchor);
+    const end = departmentIds.indexOf(id);
+
+    // 不正なIDが渡された場合は現在の選択を維持する。
+    if (start < 0 || end < 0) return;
+
+    // 両端を含む範囲へ置き換える。起点を先頭に残し、保存・復元後も起点を維持する。
+    const range = departmentIds.slice(Math.min(start, end), Math.max(start, end) + 1);
+    state.departments = [anchor, ...range.filter(department => department !== anchor)];
+  }
+
+  /**
+   * 選択部門ごとのURLを生成する。各部門固有のviewIdを使用する。
+   * @param {Object} state - 複数部門の選択状態。
+   * @returns {Array<Object>} URLと単一部門の実際の条件。
+   */
+  function buildURLEntries(state) {
+    const list = config.listTypes.find(item => item.id === state.listType);
+    if (!list) fail('選択した部門に共通するリスト・ビューがありません。');
+    const selected = getViews(list).find(view => view.key === state.viewKey);
+    if (!selected) fail('ビューを選択してください。');
+    return selectedDepartments(state).map(department => {
+      const view = getViews(list).find(candidate => candidate.departmentIds.includes(department) &&
+        candidate.name === selected.name && candidate.filename === selected.filename);
+      if (!view) fail('選択した部門に共通するビューがありません。');
+      const itemState = clone(state);
+      itemState.departments = [department];
+      itemState.department = department;
+      itemState.viewKey = view.key;
+      return { url: buildURL(itemState), state: itemState };
+    });
+  }
+
+  /** 複数件だけ番号を付けて表示する。コピー用文字列は別に生成する。 */
+  function formatURLDisplay(entries) {
+    return entries.length === 1 ? entries[0].url
+      : entries.map((entry, index) => (index + 1) + '. ' + entry.url).join('\n\n');
+  }
+
+  /** 全部門で使用可能な固定候補を取得する。部門専用値の意図しない適用を防ぐ。 */
+  function commonOptions(attribute, state) {
+    return attribute.options.filter(option =>
+      selectedDepartments(state).every(department => getOptions(attribute, department).includes(option)));
+  }
+
   function selectedListOption(state) {
     return JSON.stringify([state.listType, state.viewKey]);
   }
@@ -266,21 +347,28 @@
   /**
    * 部門・リストの連動を正規化する。使用不可になった条件は指定なしへ戻す。
    * @param {Object} state - 更新対象の選択状態。
-   * @param {boolean} [departmentChanged=false] - 部門変更なら自由入力グループも照合する。
+   * 選択部門に共通するビュー・候補に絞り、代表部門を選択順の先頭へ合わせる。
    * @returns {void}
    */
   function normalizeCurrent(state) {
-    const lists = getLists(state.department);
-    if (!lists.some(list => list.id === state.listType)) {
-      state.listType = lists[0]?.id ?? null;
-    }
-    const list = lists.find(item => item.id === state.listType);
-    state.viewKey = list ? getView(list, state.viewKey, state.department).key : '';
+    const oldList = config.listTypes.find(item => item.id === state.listType);
+    const oldView = oldList ? getViews(oldList).find(view => view.key === state.viewKey) : null;
+    state.departments = [...selectedDepartments(state)];
+    state.department = state.departments[0];
+    const options = commonListOptions(state);
+    const selected = options.find(option => option.listId === state.listType && option.viewKey === state.viewKey)
+      ?? options.find(option => option.listId === state.listType && oldView &&
+        getViews(oldList).some(view => view.key === option.viewKey &&
+          view.name === oldView.name && view.filename === oldView.filename))
+      ?? options.find(option => option.listId === state.listType)
+      ?? options[0];
+    state.listType = selected?.listId ?? null;
+    state.viewKey = selected?.viewKey ?? '';
     const active = new Set(activeFilters(state).map(f => f.key));
     for (const f of config.filters) {
       const selected = state.filters[f.key];
       const unavailable = selected?.mode === 'preset' &&
-        !getOptions(f, state.department).some(option => option.id === selected.value);
+        !commonOptions(f, state).some(option => option.id === selected.value);
       if (!active.has(f.key) || unavailable) {
         state.filters[f.key] = { mode: 'none', value: '' };
       }
@@ -407,6 +495,7 @@
   function defaults() {
     return {
       department: config.departments[0].id,
+      departments: [config.departments[0].id],
       listType: getLists(config.departments[0].id)[0]?.id ?? null,
       viewKey: getLists(config.departments[0].id)[0] ? getView(getLists(config.departments[0].id)[0], '', config.departments[0].id).key : '',
       encode: true,
@@ -439,8 +528,15 @@
     if (value.urlFormat !== undefined && !['query', 'inplviewHash'].includes(value.urlFormat)) {
       fail('URL形式が不正です。');
     }
+    const departments = value.departments ?? [value.department];
+    if (!Array.isArray(departments) || !departments.length ||
+        new Set(departments).size !== departments.length ||
+        departments.some(id => !config.departments.some(d => d.id === id))) {
+      fail('選択部門の形式が不正です。');
+    }
     const result = {
-      department: value.department,
+      department: departments[0],
+      departments: [...departments],
       listType: value.listType,
       viewKey: text(value.viewKey ?? ''),
       encode: value.encode,
@@ -647,13 +743,13 @@
    * @throws {Error} バージョン、件数、URL、選択状態などが不正な場合。
    */
   function validateData(data) {
-    if (!isObject(data) || data.app !== 'sharepoint-url-builder' || ![1, 2, 3].includes(data.version) || !Array
+    if (!isObject(data) || data.app !== 'sharepoint-url-builder' || ![1, 2, 3, 4].includes(data.version) || !Array
       .isArray(data.history) || data.history.length > MAX_HISTORY) {
       fail('対応するエクスポートファイルではありません。');
     }
     return {
       app: data.app,
-      version: 3,
+      version: 4,
       current: validateState(data.current),
       inputHistory: validateInputHistory(data.inputHistory, data.version < 3),
       history: data.history.map(h => {
@@ -678,14 +774,14 @@
 
   // アプリ全体の可変状態。currentとhistoryをまとめて保存・入出力する。
 
-  // current: department / listType / viewKey / encode / filters / matches / sort。
+  // current: departments（選択順）/ department（代表部門）/ listType / viewKey / urlFormat / encode / filters / matches / sort。
 
   // filtersの各値: { mode: 'none'|'preset'|'custom', value: string }。
 
   // historyの各項目: { action, url, state, time: ISO日時 }。
   let data = {
     app: 'sharepoint-url-builder',
-    version: 3,
+    version: 4,
     current: defaults(),
     inputHistory: validateInputHistory(),
     history: []
@@ -786,7 +882,7 @@
    * @returns {string} スラッシュで区切った条件の説明。
    */
   function description(state) {
-    const parts = [config.departments.find(o => o.id === state.department).name, config.listTypes
+    const parts = [selectedDepartments(state).map(id => config.departments.find(o => o.id === id).name).join('・'), config.listTypes
       .find(o => o.id === state.listType)?.name ?? 'リストなし'
     ];
     const list = config.listTypes.find(item => item.id === state.listType);
@@ -899,12 +995,12 @@
     // 配列の順番が左から右への表示順となる。先頭2列だけが必須。
     const attributes = [{
       key: 'department',
-      name: '部門',
+      name: '部門（Shiftで範囲選択）',
       options: config.departments
     }, {
       key: 'listType',
       name: 'リスト種類',
-      options: listOptions(data.current.department)
+      options: commonListOptions(data.current)
     }, ...activeFilters(data.current)];
     attributes.forEach((f, index) => {
       if (preserved && f.key === preserveKey) {
@@ -933,26 +1029,33 @@
        * この属性の選択値を更新し、保存して画面へ反映する。
        * @param {string} value - 設定IDまたは入力値。
        * @param {string} mode - フィルタの選択方式（必須属性では未使用）。
+       * @param {boolean} [rangeSelection=false] - Shiftクリック時に部門を範囲選択する。
        * @returns {void}
        */
-      const set = (value, mode) => {
+      const set = (value, mode, rangeSelection = false) => {
         if (filter) {
           setSelection(data.current, f.key, { mode, value });
         } else {
           if (f.key === 'listType') {
             [data.current.listType, data.current.viewKey] = JSON.parse(value);
           } else {
-            data.current[f.key] = value;
+            if (rangeSelection) {
+              selectDepartmentRange(data.current, value);
+            } else {
+              // 通常クリックは既存の複数選択を解除し、この部門だけへ切り替える。
+              data.current.departments = [value];
+            }
           }
           normalizeCurrent(data.current);
         }
         // 選択した列ではDOMを作り直さず、選択表示と入力欄だけを書き換える。
         const selected = filter ? selection(data.current, f.key) : null;
-        const options = getOptions(f, data.current.department);
+        const options = commonOptions(f, data.current);
         choices.querySelectorAll('button').forEach((candidate, buttonIndex) => {
           let pressed;
           if (!filter) {
-            pressed = options[buttonIndex].id === (f.key === 'listType' ? selectedListOption(data.current) : data.current[f.key]);
+            pressed = f.key === 'department' ? selectedDepartments(data.current).includes(options[buttonIndex].id)
+              : options[buttonIndex].id === selectedListOption(data.current);
           } else if (buttonIndex === 0) {
             pressed = selected.mode === 'none';
           } else if (buttonIndex === options.length + 1) {
@@ -976,10 +1079,14 @@
         choices.append(button('指定なし', () => set('', 'none'), current.mode ===
           'none'));
       }
-      for (const o of getOptions(f, data.current.department)) {
+      for (const o of commonOptions(f, data.current)) {
         const selected = filter ? current.mode === 'preset' && current.value === o.id
-          : o.id === (f.key === 'listType' ? selectedListOption(data.current) : data.current[f.key]);
-        const choice = button(o.name, () => set(o.id, 'preset'), selected);
+          : f.key === 'department' ? selectedDepartments(data.current).includes(o.id)
+          : o.id === selectedListOption(data.current);
+        const choice = button(o.name, event => set(o.id, 'preset', event?.shiftKey === true), selected);
+        if (f.key === 'department') {
+          choice.title = 'クリック：この部門のみ選択・起点に設定／Shift＋クリック：起点からここまで範囲選択';
+        }
         if (f.key === 'listType' && o.viewName) {
           const viewName = document.createElement('small');
           viewName.className = 'list-view-name';
@@ -1001,7 +1108,7 @@
       if (f.key === 'listType' && f.options.length === 0) {
         const hint = document.createElement('p');
         hint.className = 'hint';
-        hint.textContent = 'この部門で利用できるリストはありません。';
+        hint.textContent = '選択部門に共通するリスト・ビューがありません。部門の選択を変更してください。';
         box.append(hint);
       }
 
@@ -1055,7 +1162,9 @@
       viewLabel.textContent = list ? 'ビュー：' + getViewPage(list, data.current.viewKey, data.current.department) : 'ビュー：未選択';
     }
     try {
-      $('url').value = buildURL(data.current);
+      const entries = buildURLEntries(data.current);
+      $('url').value = formatURLDisplay(entries);
+      $('url').rows = Math.min(12, Math.max(3, entries.length * 2));
       $('copy').disabled = false;
       $('open').disabled = false;
       $('summary').textContent = description(data.current);
@@ -1260,11 +1369,13 @@
    * 指定URLをコピーし、成功した操作を履歴へ記録する。
    * @param {string} url - 生成URLまたは履歴に保存されたURL。
    * @param {Object} sourceState - 対象URLの選択条件。
+   * @param {Array<Object>|null} [entries=null] - 一括コピー時のURL一覧。履歴はURLごとに記録する。
    * @returns {Promise<void>} コピー処理完了時に解決する。
    */
-  async function copyURL(url, sourceState) {
+  async function copyURL(url, sourceState, entries = null) {
     // 非同期コピー中に画面の条件が変わっても、操作開始時の条件を記録する。
     const state = clone(sourceState);
+    const copied = entries ? clone(entries) : [{ url }];
     try {
       try {
         if (!navigator.clipboard?.writeText) {
@@ -1286,8 +1397,9 @@
         }
       }
 
-      record('copy', url, state);
-      notify('URLをコピーしました。');
+      // 元の選択順を履歴の上から維持する。
+      for (const entry of [...copied].reverse()) record('copy', entry.url, state);
+      notify(copied.length + '件のURLをコピーしました。');
     } catch (_) {
       // 履歴URLと現在の生成URLが異なる場合も、正しい対象を手動コピーできる。
       window.prompt('自動コピーできません。以下のURLを Ctrl+C でコピーしてください。', url);
@@ -1299,14 +1411,20 @@
    * 指定URLを別タブで開き、URL引き渡しに成功した操作を履歴へ記録する。
    * @param {string} url - 生成URLまたは履歴に保存されたURL。
    * @param {Object} sourceState - 対象URLの選択条件。
-   * @returns {void}
+   * @returns {boolean} 別タブへの引き渡し成功時true。
    */
   function openURL(url, sourceState) {
     const state = clone(sourceState);
-    const tab = window.open('about:blank', '_blank');
+    let tab;
+    try {
+      tab = window.open('about:blank', '_blank');
+    } catch (_) {
+      notify('別タブを開けませんでした。ブラウザの設定を確認してください。');
+      return false;
+    }
     if (!tab) {
       notify('別タブを開けませんでした。Edgeのポップアップ設定を確認してください。');
-      return;
+      return false;
     }
 
     // 遷移先から元ページを操作できないようopenerを切り離す。
@@ -1315,15 +1433,51 @@
       tab.location.replace(url);
       record('open', url, state);
       notify('別タブにURLを渡しました。接続結果は別タブで確認してください。');
+      return true;
     } catch (_) {
       tab.close();
       notify('URLを開けませんでした。');
+      return false;
     }
   }
 
-  // 生成URLのボタンと履歴のボタンで同じ操作処理を使用する。
-  $('copy').addEventListener('click', () => copyURL(buildURL(data.current), data.current));
-  $('open').addEventListener('click', () => openURL(buildURL(data.current), data.current));
+  /**
+   * 全URLを1回のクリップボード操作でコピーする。番号は付けない。
+   * @returns {Promise<void>}
+   */
+  async function copyCurrentURLs() {
+    try {
+      const state = clone(data.current);
+      const entries = buildURLEntries(state);
+      await copyURL(entries.map(entry => entry.url).join('\n'), state, entries);
+    } catch (error) {
+      notify('URLをコピーできません：' + error.message);
+    }
+  }
+
+  /**
+   * ユーザー操作の同期処理内で各URLを開く。ブロックされた件数を明示する。
+   * @returns {void}
+   */
+  function openCurrentURLs() {
+    try {
+      const state = clone(data.current);
+      const entries = buildURLEntries(state);
+      let opened = 0;
+      for (const entry of entries) {
+        if (openURL(entry.url, state)) opened++;
+      }
+      notify(opened === entries.length
+        ? opened + '件のURLを別タブに渡しました。'
+        : opened + '件を開きました。' + (entries.length - opened) +
+          '件を開けませんでした。Edgeのポップアップ許可を確認してください。「URLをコピー」で全件取得できます。');
+    } catch (error) {
+      notify('URLを開けません：' + error.message);
+    }
+  }
+
+  $('copy').addEventListener('click', copyCurrentURLs);
+  $('open').addEventListener('click', openCurrentURLs);
 
   /**
    * Enterで現在の生成URLを開く。既存のクリック処理を共用する。
