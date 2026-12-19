@@ -333,7 +333,7 @@
     fabric.Object.prototype.borderColor = '#0ea5e9';
 
     // カラーパレット
-    const color_palette = ['#60a5fa','#22c55e','#f59e0b','#ef4444','#a78bfa', 'gray', '#ffffff', '#000000'];
+    const color_palette = ['#60a5fa','#22c55e','#f59e0b','#ef4444','#a78bfa', 'gray', 'lightgray', '#ffffff', '#000000'];
 
     // 図形作成時の既定パラメータ
     const line_param = { stroke:'#111827', strokeWidth:3, strokeLineCap:'round' };
