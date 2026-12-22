@@ -410,7 +410,14 @@ footer {
   }
 }
 
-/* 履歴の行操作：コピー・開く・復元・削除。幅が足りない場合は折り返す。 */
+/* 生成URLの操作ボタン：追加ボタンも狭い画面では折り返して配置する。 */
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 履歴の行操作：URLコピー・開く・条件コピー・復元・削除。幅が足りない場合は折り返す。 */
 .history-actions {
   display: flex;
   flex-wrap: wrap;

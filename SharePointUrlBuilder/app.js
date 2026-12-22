@@ -901,6 +901,42 @@
   }
 
   /**
+   * 部門名・リスト種類名（ビュー名付き）・有効なフィルタ値を、画面の属性順に文字列化する。
+   * 候補は表示名、直接入力は入力文字列を使い、指定なし・空文字は除外する。
+   * @param {Object} state - 現在の選択状態、または履歴に保存された選択状態。
+   * @returns {string} 属性名を含まない「 / 」区切りの条件。対象がなければ空文字。
+   */
+  function conditionsText(state) {
+    const values = [];
+
+    // 複数部門は1つの属性値としてまとめ、TOPの空IDも表示名へ変換する。
+    const departments = selectedDepartments(state)
+      .map(id => config.departments.find(department => department.id === id)?.name ?? id)
+      .join('・');
+    if (departments) values.push(departments);
+
+    // 対象の選択状態からビューを解決し、リスト種類名の直後へ半角かっこで追加する。
+    const list = config.listTypes.find(item => item.id === state.listType);
+    if (list) {
+      const view = getView(list, state.viewKey, state.department);
+      values.push(list.name + '(' + view.name + ')');
+    }
+
+    // 指定されたフィルタ値を後ろへ続ける。
+    for (const attribute of queryAttributes(state)) {
+      const selected = selection(state, attribute.key);
+      if (!selected || selected.mode === 'none' || selected.value === '') continue;
+
+      // 内部IDではなく画面の表示名をコピーする。直接入力の記号・空白は維持する。
+      const value = selected.mode === 'preset'
+        ? attribute.options.find(option => option.id === selected.value)?.name ?? selected.value
+        : selected.value;
+      values.push(value);
+    }
+    return values.join(' / ');
+  }
+
+  /**
    * 表示名とクリック処理を持つボタンを生成する。
    *
    * @param {string} label - ボタンに表示する文字列。
@@ -1155,6 +1191,7 @@
   function updateURL() {
     // 形式切替・保存条件の復元でも列を作り直さず、利用可能な操作を反映する。
     updateAttributeToggles();
+    $('copyConditions').disabled = !conditionsText(data.current);
     // 固定ビュー名の表示を避け、選択リストの実際のページ名を表示する。
     const list = getLists(data.current.department).find(item => item.id === data.current.listType);
     const viewLabel = $('viewLabel');
@@ -1242,6 +1279,11 @@
         button('URLをコピー', () => copyURL(h.url, h.state)),
         button('URLを開く', () => openURL(h.url, h.state))
       );
+      // 条件コピーでは履歴の選択状態を使い、現在の選択・履歴の順番は変更しない。
+      const copyConditionsButton = button('条件をコピー', () => copyConditions(h.state));
+      copyConditionsButton.disabled = !conditionsText(h.state);
+      actions.append(copyConditionsButton);
+
       actions.append(button('条件を復元', () => {
         data.current = clone(h.state);
         normalizeCurrent(data.current);
@@ -1366,6 +1408,51 @@
   }
 
   /**
+   * 文字列をコピーする。Clipboard APIが使えないローカル環境ではtextareaへ退避する。
+   * @param {string} value - クリップボードへ書き込む文字列。
+   * @returns {Promise<void>} 成功時に解決し、自動コピーできなければ例外を返す。
+   */
+  async function copyText(value) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error();
+      await navigator.clipboard.writeText(value);
+    } catch (_) {
+      // URLコピーと条件コピーで同じフォールバックを利用する。
+      const temporary = document.createElement('textarea');
+      temporary.value = value;
+      document.body.append(temporary);
+      try {
+        temporary.select();
+        if (!document.execCommand('copy')) throw new Error();
+      } finally {
+        temporary.remove();
+      }
+    }
+  }
+
+  /**
+   * 部門・リスト種類・フィルタ値をコピーする。URL生成履歴には記録しない。
+   * @param {Object} sourceState - 現在または履歴の選択状態。
+   * @returns {Promise<void>} コピー処理完了時に解決する。
+   */
+  async function copyConditions(sourceState) {
+    // 非同期処理を始める前に文字列を確定し、コピー中の選択変更の影響を避ける。
+    const value = conditionsText(sourceState);
+    if (!value) {
+      notify('コピーする条件がありません。');
+      return;
+    }
+
+    try {
+      await copyText(value);
+      notify('条件をコピーしました。');
+    } catch (_) {
+      window.prompt('自動コピーできません。以下の条件を Ctrl+C でコピーしてください。', value);
+      notify('条件を自動コピーできませんでした。');
+    }
+  }
+
+  /**
    * 指定URLをコピーし、成功した操作を履歴へ記録する。
    * @param {string} url - 生成URLまたは履歴に保存されたURL。
    * @param {Object} sourceState - 対象URLの選択条件。
@@ -1377,25 +1464,7 @@
     const state = clone(sourceState);
     const copied = entries ? clone(entries) : [{ url }];
     try {
-      try {
-        if (!navigator.clipboard?.writeText) {
-          throw new Error();
-        }
-        await navigator.clipboard.writeText(url);
-      } catch (_) {
-        // Clipboard APIが利用できない場合は一時textareaでコピーを試みる。
-        const temporary = document.createElement('textarea');
-        temporary.value = url;
-        document.body.append(temporary);
-        try {
-          temporary.select();
-          if (!document.execCommand('copy')) {
-            throw new Error();
-          }
-        } finally {
-          temporary.remove();
-        }
-      }
+      await copyText(url);
 
       // 元の選択順を履歴の上から維持する。
       for (const entry of [...copied].reverse()) record('copy', entry.url, state);
@@ -1477,6 +1546,7 @@
   }
 
   $('copy').addEventListener('click', copyCurrentURLs);
+  $('copyConditions').addEventListener('click', () => copyConditions(data.current));
   $('open').addEventListener('click', openCurrentURLs);
 
   /**
