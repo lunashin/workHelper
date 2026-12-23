@@ -955,6 +955,23 @@
     return b;
   }
 
+  /**
+   * フィルタ値が指定されている列の背景を更新する。必須の部門・リスト列は対象外。
+   * 指定なし・空文字は解除し、URLへ渡される値（「0」や空白を含む）に合わせて判定する。
+   * @returns {void}
+   */
+  function updateConditionHighlights() {
+    const activeKeys = new Set(activeFilters(data.current).map(attribute => attribute.key));
+    for (const column of $('columns').children) {
+      const key = column.getAttribute('data-attribute-key');
+      const selected = activeKeys.has(key) ? selection(data.current, key) : null;
+      const specified = !!selected && selected.mode !== 'none' && selected.value !== '';
+
+      // DOMを再生成せずクラスだけを変更し、スクロール位置・入力フォーカスを維持する。
+      column.classList.toggle('has-condition', specified);
+    }
+  }
+
   /** トグルの表示のみを更新し、各列のスクロールとフォーカスを維持する。 */
   function updateAttributeToggles() {
     const hashMode = data.current.urlFormat === 'inplviewHash';
@@ -1181,6 +1198,7 @@
     }
     container.scrollLeft = horizontalPosition;
     updateAttributeToggles();
+    updateConditionHighlights();
   }
 
   /**
@@ -1189,6 +1207,8 @@
    * @returns {void}
    */
   function updateURL() {
+    // 直接入力・リセット・履歴復元・インポート後も、現在の条件と背景を同期する。
+    updateConditionHighlights();
     // 形式切替・保存条件の復元でも列を作り直さず、利用可能な操作を反映する。
     updateAttributeToggles();
     // 固定ビュー名の表示を避け、選択リストの実際のページ名を表示する。

@@ -188,6 +188,12 @@ small {
   min-width: 0;
 }
 
+/* 値が指定された任意フィルタ列を薄い赤色にする。未指定時は通常の背景へ戻る。 */
+.column.has-condition {
+  background: #fff0f0;
+  border-color: #e8c4c4;
+}
+
 .column h3 {
   font-size: 14px;
   margin: 0 0 14px;
