@@ -304,6 +304,35 @@ textarea {
   color: #647b81;
 }
 
+/* 生成URL欄と履歴で共通のコピーアイコン。2枚の用紙をCSSだけで描く。 */
+.copy-button {
+  position: relative;
+  padding-left: 36px;
+  white-space: nowrap;
+}
+
+.copy-button::before,
+.copy-button::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  background-color: inherit;
+  pointer-events: none;
+}
+
+.copy-button::before {
+  left: 12px;
+  top: calc(50% - 9px);
+}
+
+.copy-button::after {
+  left: 16px;
+  top: calc(50% - 5px);
+}
+
 /* 主要操作：URLを開くボタンを強調する。 */
 .primary {
   background: #197867;
@@ -427,7 +456,7 @@ footer {
 .history-actions {
   display: flex;
   flex-wrap: wrap;
-  max-width: 260px;
+  max-width: 312px;
   align-items: center;
   gap: 8px;
 }

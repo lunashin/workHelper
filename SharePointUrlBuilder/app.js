@@ -1296,12 +1296,17 @@
       actions.className = 'history-actions';
 
       // 保存当時のURLをそのまま操作する。現在の選択条件は変更しない。
-      actions.append(
-        button('URLをコピー', event => copyURL(event.currentTarget, h.url, h.state)),
-        button('URLを開く', () => openURL(h.url, h.state))
-      );
+      const copyButton = button('URLをコピー', event => copyURL(event.currentTarget, h.url, h.state));
+      copyButton.className = 'copy-button';
+
+      // 生成URL欄と同じラベルと強調色を使い、開く対象はこの行のURLに限定する。
+      const openButton = button($('open').textContent, () => openURL(h.url, h.state));
+      openButton.className = 'primary';
+      actions.append(copyButton, openButton);
+
       // 条件コピーでは履歴の選択状態を使い、現在の選択・履歴の順番は変更しない。
       const copyConditionsButton = button('条件をコピー', event => copyConditions(event.currentTarget, h.state, h.url));
+      copyConditionsButton.className = 'copy-button';
       copyConditionsButton.disabled = !conditionsText(h.state);
       actions.append(copyConditionsButton);
 
