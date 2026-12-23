@@ -527,3 +527,46 @@ footer {
   visibility: hidden;
   pointer-events: none;
 }
+
+/* コピー成功時の表示。操作を妨げず、履歴の再描画中もページ上に残す。 */
+.copy-steam {
+  position: absolute;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 10000;
+  color: green;
+  font: 700 14px system-ui, sans-serif;
+  text-shadow: 0 0 4px rgba(0, 0, 0, 0.15);
+  animation: steamRise 2s ease-out forwards;
+}
+
+@keyframes steamRise {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+    filter: blur(0);
+  }
+  70% {
+    opacity: 0.8;
+    transform: translate(-50%, -40px) scale(1.05);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -60px) scale(1.1);
+    filter: blur(12px);
+  }
+}
+
+/* 動きを減らす設定では、同じ位置でフェードアウトする。 */
+@media (prefers-reduced-motion: reduce) {
+  .copy-steam {
+    transform: translateX(-50%);
+    animation-name: copyFade;
+  }
+}
+
+@keyframes copyFade {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}

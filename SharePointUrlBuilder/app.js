@@ -1297,11 +1297,11 @@
 
       // 保存当時のURLをそのまま操作する。現在の選択条件は変更しない。
       actions.append(
-        button('URLをコピー', () => copyURL(h.url, h.state)),
+        button('URLをコピー', event => copyURL(event.currentTarget, h.url, h.state)),
         button('URLを開く', () => openURL(h.url, h.state))
       );
       // 条件コピーでは履歴の選択状態を使い、現在の選択・履歴の順番は変更しない。
-      const copyConditionsButton = button('条件をコピー', () => copyConditions(h.state, h.url));
+      const copyConditionsButton = button('条件をコピー', event => copyConditions(event.currentTarget, h.state, h.url));
       copyConditionsButton.disabled = !conditionsText(h.state);
       actions.append(copyConditionsButton);
 
@@ -1551,12 +1551,36 @@
   }
 
   /**
+   * コピー成功時に、押したボタンの中央から「Copy!」を浮かべる。
+   * @param {HTMLButtonElement} trigger - コピー操作を受けたボタン。
+   * @returns {void}
+   */
+  function showCopyAnimation(trigger) {
+    // URL履歴の再描画でボタンが移動する前に、ページ上の座標を取得する。
+    if (!trigger?.isConnected) return;
+    const rect = trigger.getBoundingClientRect();
+    const steam = document.createElement('span');
+    steam.className = 'copy-steam';
+    steam.textContent = 'Copy!';
+    steam.setAttribute('aria-hidden', 'true');
+    steam.style.left = (rect.left + rect.width / 2 + window.scrollX) + 'px';
+    steam.style.top = (rect.top + rect.height / 2 + window.scrollY - 10) + 'px';
+
+    // 各クリックの演出を独立させ、終了または中断時に要素を取り除く。
+    const cleanup = () => steam.remove();
+    steam.addEventListener('animationend', cleanup, { once: true });
+    steam.addEventListener('animationcancel', cleanup, { once: true });
+    document.body.append(steam);
+  }
+
+  /**
    * 条件を表示名にしたHTMLリンクをコピーする。URL生成履歴には記録しない。
+   * @param {HTMLButtonElement} trigger - コピー元のボタン。
    * @param {Object} sourceState - 現在または履歴の選択状態。
    * @param {string|null} [storedURL=null] - 履歴の場合は保存当時のURLをそのまま使う。
    * @returns {Promise<void>} コピー処理完了時に解決する。
    */
-  async function copyConditions(sourceState, storedURL = null) {
+  async function copyConditions(trigger, sourceState, storedURL = null) {
     let content;
     try {
       // 非同期処理前にリンクと表示名を確定し、コピー中の選択変更の影響を避ける。
@@ -1568,6 +1592,7 @@
 
     try {
       await copyRichText(content);
+      showCopyAnimation(trigger);
       notify('条件をHTMLリンクとしてコピーしました。書式を保持して貼り付けてください。');
     } catch (_) {
       // リンク形式で失敗したことを明示し、手動共有用に条件文字列とURLを提示する。
@@ -1578,17 +1603,19 @@
 
   /**
    * 指定URLをコピーし、成功した操作を履歴へ記録する。
+   * @param {HTMLButtonElement} trigger - コピー元のボタン。
    * @param {string} url - 生成URLまたは履歴に保存されたURL。
    * @param {Object} sourceState - 対象URLの選択条件。
    * @param {Array<Object>|null} [entries=null] - 一括コピー時のURL一覧。履歴はURLごとに記録する。
    * @returns {Promise<void>} コピー処理完了時に解決する。
    */
-  async function copyURL(url, sourceState, entries = null) {
+  async function copyURL(trigger, url, sourceState, entries = null) {
     // 非同期コピー中に画面の条件が変わっても、操作開始時の条件を記録する。
     const state = clone(sourceState);
     const copied = entries ? clone(entries) : [{ url }];
     try {
       await copyText(url);
+      showCopyAnimation(trigger);
 
       // 元の選択順を履歴の上から維持する。
       for (const entry of [...copied].reverse()) record('copy', entry.url, state);
@@ -1636,13 +1663,14 @@
 
   /**
    * 全URLを1回のクリップボード操作でコピーする。番号は付けない。
+   * @param {MouseEvent} event - URLコピーボタンのクリック。
    * @returns {Promise<void>}
    */
-  async function copyCurrentURLs() {
+  async function copyCurrentURLs(event) {
     try {
       const state = clone(data.current);
       const entries = buildURLEntries(state);
-      await copyURL(entries.map(entry => entry.url).join('\n'), state, entries);
+      await copyURL(event.currentTarget, entries.map(entry => entry.url).join('\n'), state, entries);
     } catch (error) {
       notify('URLをコピーできません：' + error.message);
     }
@@ -1670,7 +1698,7 @@
   }
 
   $('copy').addEventListener('click', copyCurrentURLs);
-  $('copyConditions').addEventListener('click', () => copyConditions(data.current));
+  $('copyConditions').addEventListener('click', event => copyConditions(event.currentTarget, data.current));
   $('open').addEventListener('click', openCurrentURLs);
 
   /**
