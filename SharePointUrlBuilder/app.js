@@ -1191,7 +1191,6 @@
   function updateURL() {
     // 形式切替・保存条件の復元でも列を作り直さず、利用可能な操作を反映する。
     updateAttributeToggles();
-    $('copyConditions').disabled = !conditionsText(data.current);
     // 固定ビュー名の表示を避け、選択リストの実際のページ名を表示する。
     const list = getLists(data.current.department).find(item => item.id === data.current.listType);
     const viewLabel = $('viewLabel');
@@ -1203,6 +1202,7 @@
       $('url').value = formatURLDisplay(entries);
       $('url').rows = Math.min(12, Math.max(3, entries.length * 2));
       $('copy').disabled = false;
+      $('copyConditions').disabled = false;
       $('open').disabled = false;
       $('summary').textContent = description(data.current);
 
@@ -1217,6 +1217,7 @@
       $('url').value = '';
       $('summary').textContent = description(data.current);
       $('copy').disabled = true;
+      $('copyConditions').disabled = true;
       $('open').disabled = true;
       notify('URL生成エラー：' + error.message);
     }
@@ -1280,7 +1281,7 @@
         button('URLを開く', () => openURL(h.url, h.state))
       );
       // 条件コピーでは履歴の選択状態を使い、現在の選択・履歴の順番は変更しない。
-      const copyConditionsButton = button('条件をコピー', () => copyConditions(h.state));
+      const copyConditionsButton = button('条件をコピー', () => copyConditions(h.state, h.url));
       copyConditionsButton.disabled = !conditionsText(h.state);
       actions.append(copyConditionsButton);
 
@@ -1417,7 +1418,7 @@
       if (!navigator.clipboard?.writeText) throw new Error();
       await navigator.clipboard.writeText(value);
     } catch (_) {
-      // URLコピーと条件コピーで同じフォールバックを利用する。
+      // URLの文字列コピー用フォールバック。
       const temporary = document.createElement('textarea');
       temporary.value = value;
       document.body.append(temporary);
@@ -1431,24 +1432,127 @@
   }
 
   /**
-   * 部門・リスト種類・フィルタ値をコピーする。URL生成履歴には記録しない。
+   * HTMLのリンク本文・属性値に使う文字をエスケープする。
+   * @param {string} value - 表示名またはURL。
+   * @returns {string} HTMLとして解釈されない文字列。
+   */
+  function escapeHTML(value) {
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return value.replace(/[&<>"']/g, character => entities[character]);
+  }
+
+  /**
+   * 条件文字列とリンク先を確定する。現在条件は部門ごと、履歴は保存URL1件を使う。
+   * @param {Object} state - コピー開始時点の選択状態。
+   * @param {string|null} storedURL - 履歴の保存URL。nullなら現在条件から生成する。
+   * @returns {Object} HTML、プレーンテキスト、失敗時の手動コピー用文字列。
+   */
+  function conditionsClipboard(state, storedURL = null) {
+    const entries = storedURL === null ? buildURLEntries(state) : [{ url: storedURL, state }];
+    const links = entries.map(entry => {
+      // インポートした履歴も含め、リンク先はHTTP(S)だけを許可する。
+      if (!['http:', 'https:'].includes(new URL(entry.url).protocol)) fail('リンク先URLが不正です。');
+      const label = conditionsText(entry.state);
+      return {
+        html: '<a href="' + escapeHTML(entry.url) + '">' + escapeHTML(label) + '</a>',
+        manual: label + '\n' + entry.url
+      };
+    });
+    return {
+      html: links.map(link => link.html).join('<br>\n'),
+      // テキスト専用の貼り付け先では、従来の条件文字列（複数部門は「・」区切り）を使う。
+      text: conditionsText(state),
+      manual: links.map(link => link.manual).join('\n\n')
+    };
+  }
+
+  /**
+   * copyイベントを使い、ローカルファイルでもHTMLとテキストの両形式をコピーする。
+   * @param {Object} content - htmlとtextを持つコピー内容。
+   * @returns {void}
+   * @throws {Error} コピーイベントまたはコピー処理が利用できない場合。
+   */
+  function copyRichTextFallback(content) {
+    const active = document.activeElement;
+    const selection = window.getSelection();
+    const ranges = [];
+    for (let i = 0; i < (selection?.rangeCount ?? 0); i++) {
+      ranges.push(selection.getRangeAt(i).cloneRange());
+    }
+    const inputSelection = active && typeof active.selectionStart === 'number'
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    const temporary = document.createElement('textarea');
+    temporary.value = content.text;
+    temporary.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    temporary.tabIndex = -1;
+    temporary.setAttribute('aria-hidden', 'true');
+    let written = false;
+    const onCopy = event => {
+      if (!event.clipboardData) return;
+      event.clipboardData.setData('text/html', content.html);
+      event.clipboardData.setData('text/plain', content.text);
+      event.preventDefault();
+      written = true;
+    };
+
+    document.body.append(temporary);
+    document.addEventListener('copy', onCopy, true);
+    try {
+      temporary.select();
+      if (!document.execCommand('copy') || !written) throw new Error('HTMLコピーに失敗しました。');
+    } finally {
+      // 成否にかかわらず一時要素・イベントを除去し、元のフォーカスと選択位置を戻す。
+      document.removeEventListener('copy', onCopy, true);
+      temporary.remove();
+      active?.focus({ preventScroll: true });
+      if (inputSelection) active.setSelectionRange(...inputSelection);
+      else if (selection) {
+        selection.removeAllRanges();
+        ranges.forEach(range => selection.addRange(range));
+      }
+    }
+  }
+
+  /**
+   * リッチテキストとプレーンテキストを同時にクリップボードへ書き込む。
+   * @param {Object} content - htmlとtextを持つコピー内容。
+   * @returns {Promise<void>} コピー完了時に解決する。
+   */
+  async function copyRichText(content) {
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error();
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([content.html], { type: 'text/html' }),
+        'text/plain': new Blob([content.text], { type: 'text/plain' })
+      })]);
+    } catch (_) {
+      copyRichTextFallback(content);
+    }
+  }
+
+  /**
+   * 条件を表示名にしたHTMLリンクをコピーする。URL生成履歴には記録しない。
    * @param {Object} sourceState - 現在または履歴の選択状態。
+   * @param {string|null} [storedURL=null] - 履歴の場合は保存当時のURLをそのまま使う。
    * @returns {Promise<void>} コピー処理完了時に解決する。
    */
-  async function copyConditions(sourceState) {
-    // 非同期処理を始める前に文字列を確定し、コピー中の選択変更の影響を避ける。
-    const value = conditionsText(sourceState);
-    if (!value) {
-      notify('コピーする条件がありません。');
+  async function copyConditions(sourceState, storedURL = null) {
+    let content;
+    try {
+      // 非同期処理前にリンクと表示名を確定し、コピー中の選択変更の影響を避ける。
+      content = conditionsClipboard(clone(sourceState), storedURL);
+    } catch (error) {
+      notify('条件リンクを作成できません：' + error.message);
       return;
     }
 
     try {
-      await copyText(value);
-      notify('条件をコピーしました。');
+      await copyRichText(content);
+      notify('条件をHTMLリンクとしてコピーしました。書式を保持して貼り付けてください。');
     } catch (_) {
-      window.prompt('自動コピーできません。以下の条件を Ctrl+C でコピーしてください。', value);
-      notify('条件を自動コピーできませんでした。');
+      // リンク形式で失敗したことを明示し、手動共有用に条件文字列とURLを提示する。
+      window.prompt('HTMLリンクを自動コピーできません。以下の条件とURLを Ctrl+C でコピーしてください（プレーンテキスト）。', content.manual);
+      notify('HTMLリンクをコピーできませんでした。手動コピーはプレーンテキストになります。');
     }
   }
 
