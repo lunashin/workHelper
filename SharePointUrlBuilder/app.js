@@ -263,24 +263,48 @@
   }
 
   /**
-   * 選択部門ごとのURLを生成する。各部門固有のviewIdを使用する。
-   * @param {Object} state - 複数部門の選択状態。
-   * @returns {Array<Object>} URLと単一部門の実際の条件。
+   * 対象リストで許可された直接入力だけを半角セミコロンで分割する。
+   * @param {Object} state - 元の選択状態。入力履歴・条件復元用に変更しない。
+   * @param {Object} list - 選択中のリスト設定。
+   * @returns {Array<Object>} 値ごとのフィルタ。分割不要なら元の条件を1件返す。
+   */
+  function expandFilterValues(state, list) {
+    const key = list.allowMultiValueFilterKey;
+    const input = key === undefined ? null : selection(state, key);
+    if (input?.mode !== 'custom' || !input.value.includes(';')) return [state.filters];
+
+    // 空要素と重複を除き、入力順を維持する。区切りだけで無条件検索になるのを防ぐ。
+    const values = [...new Set(input.value.split(';').map(value => value.trim()).filter(Boolean))];
+    if (!values.length) fail('半角セミコロンの前後にフィルタ値を入力してください。');
+    return values.map(value => ({
+      ...state.filters,
+      [key]: { mode: 'custom', value }
+    }));
+  }
+
+  /**
+   * 選択部門とフィルタ値の組み合わせごとに、各部門固有のviewIdでURLを生成する。
+   * @param {Object} state - 画面の選択状態。
+   * @returns {Array<Object>} URLとそのリンクに表示する単一部門・単一値の条件。
    */
   function buildURLEntries(state) {
     const list = config.listTypes.find(item => item.id === state.listType);
     if (!list) fail('選択した部門に共通するリスト・ビューがありません。');
-    const selected = getViews(list).find(view => view.key === state.viewKey);
+    const views = getViews(list);
+    const selected = views.find(view => view.key === state.viewKey);
     if (!selected) fail('ビューを選択してください。');
-    return selectedDepartments(state).map(department => {
-      const view = getViews(list).find(candidate => candidate.departmentIds.includes(department) &&
+
+    // 分割はエンコード前に1回だけ行い、他のフィルタ・一致方法・ソートは共通にする。
+    const filtersByValue = expandFilterValues(state, list);
+    return selectedDepartments(state).flatMap(department => {
+      const view = views.find(candidate => candidate.departmentIds.includes(department) &&
         candidate.name === selected.name && candidate.filename === selected.filename);
       if (!view) fail('選択した部門に共通するビューがありません。');
-      const itemState = clone(state);
-      itemState.departments = [department];
-      itemState.department = department;
-      itemState.viewKey = view.key;
-      return { url: buildURL(itemState), state: itemState };
+
+      return filtersByValue.map(filters => {
+        const itemState = { ...state, departments: [department], department, viewKey: view.key, filters };
+        return { url: buildURL(itemState), state: itemState };
+      });
     });
   }
 
@@ -308,12 +332,16 @@
     const filters = new Set(config.filters.map(f => f.key));
     for (const list of config.listTypes) {
       getViews(list);
-      for (const [field, valid] of [['filterKeys', filters]]) {
-        const values = list[field];
-        if (!Array.isArray(values) || new Set(values).size !== values.length ||
-            values.some(value => !valid.has(value))) {
-          fail('リスト「' + list.name + '」の' + field + 'を確認してください。');
-        }
+      const keys = list.filterKeys;
+      if (!Array.isArray(keys) || new Set(keys).size !== keys.length ||
+          keys.some(key => !filters.has(key))) {
+        fail('リスト「' + list.name + '」のfilterKeysを確認してください。');
+      }
+
+      // 複数値を許可する場合は、このリストに表示する属性キーを文字列で1つだけ指定する。
+      const key = list.allowMultiValueFilterKey;
+      if (key !== undefined && (typeof key !== 'string' || !keys.includes(key))) {
+        fail('リスト「' + list.name + '」のallowMultiValueFilterKeyにはfilterKeys内のキーを1つ指定してください。');
       }
     }
   }
@@ -1055,6 +1083,7 @@
       name: 'リスト種類',
       options: commonListOptions(data.current)
     }, ...activeFilters(data.current)];
+    const selectedList = config.listTypes.find(list => list.id === data.current.listType);
     attributes.forEach((f, index) => {
       if (preserved && f.key === preserveKey) {
         return;
@@ -1170,12 +1199,13 @@
         const label = document.createElement('label');
         label.className = 'custom-label';
         label.htmlFor = 'input-' + f.key;
-        label.textContent = 'フィルタ値を入力';
+        const multiValue = selectedList?.allowMultiValueFilterKey === f.key;
+        label.textContent = multiValue ? '複数入力可（半角 ; 区切り）' : 'フィルタ値を入力';
         const input = document.createElement('input');
         input.id = label.htmlFor;
         input.type = 'text';
         input.maxLength = 2000;
-        input.placeholder = '番号・文字列';
+        input.placeholder = multiValue ? '例 100;200;300' : '番号・文字列';
         input.value = current.mode === 'custom' ? current.value : '';
 
         // 入力中は列を再描画しないことで、フォーカスとカーソル位置を保つ。
@@ -1410,25 +1440,22 @@
    * 同じURLが存在する場合は重複を除去し、日時・操作・条件を最新化する。
    *
    * @param {"copy"|"open"} action - 操作の種類。
-   * @param {string} url - 操作に使用したURL。
-   * @param {Object} state - 操作時点の選択状態。
+   * @param {string[]} urls - 操作に成功したURLを履歴の表示順に並べた配列。
+   * @param {Object} state - 一括操作時点の選択状態。
    * @returns {void}
    */
-  function record(action, url, state) {
+  function record(action, urls, state) {
+    if (!urls.length) return;
     rememberInputs(state);
-    // URL文字列の完全一致で判定する。旧データに複数の重複がある場合も除去する。
-    // 他のURLの並び順は維持し、対象URLだけを最新の記録として先頭へ移す。
-    data.history = data.history.filter(item => item.url !== url);
 
-    data.history.unshift({
-      action,
-      url,
-      state: clone(state),
-      time: new Date().toISOString()
-    });
-
-    // 上限を超えた古い記録を除去してから永続化する。
-    data.history = data.history.slice(0, MAX_HISTORY);
+    // タブごとに履歴全体を再描画せず、成功分だけをまとめて保存・描画する。
+    const unique = new Set(urls);
+    const time = new Date().toISOString();
+    const recent = [...unique].slice(0, MAX_HISTORY).map(url => ({
+      action, url, state: clone(state), time
+    }));
+    const previous = data.history.filter(item => !unique.has(item.url));
+    data.history = recent.concat(previous).slice(0, MAX_HISTORY);
     save();
     renderHistory();
   }
@@ -1617,13 +1644,13 @@
   async function copyURL(trigger, url, sourceState, entries = null) {
     // 非同期コピー中に画面の条件が変わっても、操作開始時の条件を記録する。
     const state = clone(sourceState);
-    const copied = entries ? clone(entries) : [{ url }];
+    const copied = entries ? entries.map(entry => entry.url) : [url];
     try {
       await copyText(url);
       showCopyAnimation(trigger);
 
       // 元の選択順を履歴の上から維持する。
-      for (const entry of [...copied].reverse()) record('copy', entry.url, state);
+      record('copy', copied, state);
       notify(copied.length + '件のURLをコピーしました。');
     } catch (_) {
       // 履歴URLと現在の生成URLが異なる場合も、正しい対象を手動コピーできる。
@@ -1636,10 +1663,10 @@
    * 指定URLを別タブで開き、URL引き渡しに成功した操作を履歴へ記録する。
    * @param {string} url - 生成URLまたは履歴に保存されたURL。
    * @param {Object} sourceState - 対象URLの選択条件。
+   * @param {boolean} [batch=false] - 一括操作では呼び出し側で履歴をまとめて保存する。
    * @returns {boolean} 別タブへの引き渡し成功時true。
    */
-  function openURL(url, sourceState) {
-    const state = clone(sourceState);
+  function openURL(url, sourceState, batch = false) {
     let tab;
     try {
       tab = window.open('about:blank', '_blank');
@@ -1656,7 +1683,8 @@
     try {
       tab.opener = null;
       tab.location.replace(url);
-      record('open', url, state);
+      if (batch) return true;
+      record('open', [url], sourceState);
       notify('別タブにURLを渡しました。接続結果は別タブで確認してください。');
       return true;
     } catch (_) {
@@ -1689,10 +1717,13 @@
     try {
       const state = clone(data.current);
       const entries = buildURLEntries(state);
-      let opened = 0;
+      const successful = [];
       for (const entry of entries) {
-        if (openURL(entry.url, state)) opened++;
+        if (openURL(entry.url, state, true)) successful.push(entry.url);
       }
+      // 従来どおり最後に開いたURLを履歴の先頭へ置く。
+      const opened = successful.length;
+      record('open', successful.reverse(), state);
       notify(opened === entries.length
         ? opened + '件のURLを別タブに渡しました。'
         : opened + '件を開きました。' + (entries.length - opened) +

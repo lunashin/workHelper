@@ -45,6 +45,7 @@ window.SP_URL_CONFIG = {
         { name: "すべて", filename: "AllItems.aspx?aaa=value1", departmentIds: [ "quality", "prod", "prod9" ], viewId: "33333333-3333-3333-3333-333333333333" }
       ],
       filterKeys: [ "law", "category", "classification2" ],
+      allowMultiValueFilterKey: "law",
     },
     {
       name: "要件管理",
